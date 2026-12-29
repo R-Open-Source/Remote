@@ -1,0 +1,240 @@
+import SafariServices
+import UIKit
+import WebKit
+
+final class RemoteViewController: UIViewController, WKNavigationDelegate,
+                                  WKScriptMessageHandler, SFSafariViewControllerDelegate {
+    private let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ui")!.absoluteURL.standardizedFileURL
+    private var web: WKWebView!
+    private var poll: Timer?
+    private var sendingFrame = false
+    private var pendingFrame: Message?
+    private var phase = ""
+    private var issuer = ""
+    private var controlling = false
+    private weak var oauth: SFSafariViewController?
+    private var stopCapture: (() -> Void)?
+    private var listener: BroadcastPipe?
+    private var pipe: BroadcastPipe?
+    private var deadline = DispatchTime.now()
+    private var fingerprint: String?
+    private weak var sheet: BroadcastSheet?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self, name: "remote")
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = self
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.translatesAutoresizingMaskIntoConstraints = false
+        view.backgroundColor = .systemBackground
+        view.addSubview(web)
+        let area = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: area.topAnchor),
+            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            web.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: area.trailingAnchor)
+        ])
+        loadPage()
+    }
+
+    private func loadPage() {
+        web.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let safe = action.targetFrame?.isMainFrame == true && action.request.url?.standardizedFileURL == index
+        decisionHandler(safe ? .allow : .cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stop()
+        sendingFrame = false
+        poll?.invalidate()
+        poll = nil
+        loadPage()
+    }
+
+    func close() {
+        stop()
+        poll?.invalidate()
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "remote")
+    }
+
+    func releaseInput() {
+        if controlling { Bridge.send(["type": "input", "event": ["kind": "release"]]) }
+    }
+
+    private func stop() {
+        pendingFrame = nil
+        stopCapture?()
+        stopCapture = nil
+        if listener != nil || pipe != nil { endBroadcast() }
+        Bridge.stop()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.standardizedFileURL == index,
+              let text = message.body as? String, text.utf8.count <= 32 * 1024,
+              let command = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Message,
+              let type = command["type"] as? String else { return }
+        switch type {
+        case "ready":
+            if poll == nil {
+                let timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.tick() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                poll = timer
+            }
+            Bridge.send(["type": "ready"])
+        case "logout", "stop":
+            stop()
+            if type == "logout" { Bridge.send(["type": "logout"]) }
+        case "approve" where pipe != nil:
+            guard let fingerprint, !fingerprint.isEmpty else { return }
+            do {
+                try pipe?.write(Data(fingerprint.utf8))
+                self.fingerprint = nil
+            } catch { endBroadcast("请重新发起屏幕共享。") }
+        case "host" where phase == "idle" && listener == nil && pipe == nil:
+            #if compiler(>=6.4) && canImport(ScreenCaptureKit)
+            if #available(iOS 27.0, *) {
+                Bridge.send(["type": "host"])
+                return
+            }
+            #endif
+            beginBroadcast()
+        case "login", "join", "approve", "input", "rift":
+            if pipe == nil && listener == nil { Bridge.send(command) }
+        default:
+            break
+        }
+    }
+
+    private func tick() {
+        Bridge.poll { event in
+            switch event["type"] as? String {
+            case "state":
+                phase = event["phase"] as? String ?? ""
+                if phase != "live" { pendingFrame = nil }
+                issuer = event["issuer"] as? String ?? ""
+                controlling = phase == "live" && event["role"] as? String == "viewer" && event["control"] as? Bool == true
+                if phase != "login" { oauth?.dismiss(animated: true) }
+                if phase != "idle" && (listener != nil || pipe != nil) { endBroadcast() }
+                if pipe == nil { emit(event) }
+            case "frame":
+                if phase == "live" { pendingFrame = event }
+            case "notice":
+                emit(event)
+            case "capture":
+                beginCapture()
+            case "stopCapture":
+                stopCapture?()
+                stopCapture = nil
+            case "openUrl":
+                openAuthorization(event["url"] as? String)
+            default:
+                break
+            }
+        }
+        if let frame = pendingFrame, !sendingFrame {
+            pendingFrame = nil
+            emit(frame, frame: true)
+        }
+        pollBroadcast()
+    }
+
+    private func emit(_ payload: Message, frame: Bool = false) {
+        if frame { sendingFrame = true }
+        web.callAsyncJavaScript("window.remoteEvent(payload)", arguments: ["payload": payload],
+                                in: nil, in: .page) { [weak self] _ in
+            if frame { self?.sendingFrame = false }
+        }
+    }
+
+    // Keep our loopback PKCE listener runnable while the system Safari UI owns the login.
+    private func openAuthorization(_ text: String?) {
+        guard phase == "login", oauth == nil, let text, let url = URL(string: text),
+              let origin = URL(string: issuer), url.host == origin.host, url.port == origin.port,
+              url.user == nil, url.password == nil, url.scheme == origin.scheme,
+              url.path == "/oauth/authorize", url.scheme == "https" ||
+              (url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")) else {
+            Bridge.stop()
+            return
+        }
+        let browser = SFSafariViewController(url: url)
+        browser.delegate = self
+        oauth = browser
+        present(browser, animated: true)
+    }
+
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        if phase == "login" { Bridge.stop() }
+    }
+
+    private func beginCapture() {
+        #if compiler(>=6.4) && canImport(ScreenCaptureKit)
+        if #available(iOS 27.0, *) {
+            let capture = ModernCapture { [weak self] message in
+                self?.stopCapture = nil
+                Bridge.send(["type": "captureError", "message": message])
+            }
+            stopCapture = { capture.stop() }
+            capture.start()
+            return
+        }
+        #endif
+        Bridge.send(["type": "captureError", "message": "请用系统屏幕直播共享。"])
+    }
+
+    private func beginBroadcast() {
+        do {
+            listener = try BroadcastPipe.open(BroadcastPipe.endpoint(), listen: true)
+            deadline = .now() + 90
+            let picker = BroadcastSheet()
+            picker.isModalInPresentation = true
+            picker.sheetPresentationController?.detents = [.medium(), .large()]
+            picker.cancel = { [weak self] in self?.endBroadcast() }
+            sheet = picker
+            present(picker, animated: true)
+        } catch {
+            endBroadcast("无法打开直播扩展，请检查真机签名及 App Group。")
+        }
+    }
+
+    private func pollBroadcast() {
+        do {
+            if let listener {
+                guard .now() < deadline else { return endBroadcast("等待系统直播超时。") }
+                guard let client = try listener.accept() else { return }
+                self.listener = nil
+                guard let login = remote_export_login() else { return endBroadcast("授权已过期，请重新登录。") }
+                defer { remote_free(login) }
+                try client.write(Data(bytes: login, count: strlen(login)))
+                pipe = client
+                sheet?.dismiss(animated: true)
+            }
+            if let data = try pipe?.read(),
+               let state = try JSONSerialization.jsonObject(with: data) as? Message,
+               state["type"] as? String == "state", state["role"] as? String == "host" {
+                fingerprint = state["phase"] as? String == "verify" ? state["fingerprint"] as? String : nil
+                emit(state)
+            }
+        } catch { endBroadcast("屏幕直播已结束。") }
+    }
+
+    private func endBroadcast(_ message: String? = nil) {
+        sheet?.dismiss(animated: true)
+        listener = nil
+        pipe = nil
+        fingerprint = nil
+        Bridge.send(["type": "ready"])
+        if let message { emit(["type": "notice", "message": message]) }
+    }
+}

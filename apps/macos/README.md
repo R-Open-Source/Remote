@@ -1,0 +1,18 @@
+# Remote for macOS
+
+在 Apple Silicon Mac 上使用 Rust、Apple Command Line Tools和 Python 3，按[构建说明](../../docs/build.md)准备 SDK。在 Remote 根目录执行以下命令。
+
+```sh
+./apps/macos/build.sh --check-ui
+open dist/Remote.app
+```
+
+最低系统为 macOS 13。加上 `--debug` 可切换到调试构建，如 `./apps/macos/build.sh --debug --check-ui`。默认生成本机临时签名包。替换前会检查现有应用身份、签名、版本和进程占用。切换安装位置或更新签名后，系统可能要求重新授权。
+
+`--check-ui` 需要可用的图形会话。它在临时包中检查 WKWebView 能否加载离线页面、向 Rust 报告就绪并接收首次未登录状态。测试完成后退出，不会申请屏幕录制、辅助功能或访问个人账号。已有安装包可直接用 `dist/Remote.app/Contents/MacOS/Remote --check-ui` 复查。
+
+## 共享主屏幕
+
+被控 Mac 需要在「系统设置 → 隐私与安全性」中允许 Remote 录制屏幕。要让对端操作键鼠，还需要授权「辅助功能」。依系统提示重新打开 Remote，再发起共享并核对双方指纹。授权只看时不需要键鼠权限。Mac 只作为查看端时也无需授权本机录屏。
+
+共享期间可随时在系统菜单栏点「停止共享」，或关闭主窗口。应用在退出前发送停止指令，等待输入线程释放按键。WebKit 只呈现随包文件和内存中的远程画面。Reign 授权页由系统默认浏览器打开。

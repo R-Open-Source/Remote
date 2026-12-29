@@ -1,0 +1,20 @@
+// Base settings for the app and upload extension. Change the product ID here.
+REMOTE_BUNDLE_ID = io.github.ayasukaran.remote
+MARKETING_VERSION = 0.1.1
+CURRENT_PROJECT_VERSION = 2
+SDKROOT = iphoneos
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 5.0
+CLANG_ENABLE_MODULES = YES
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_ENTITLEMENTS = Shared/Remote.entitlements
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/../../core/remote.h
+RUST_TRIPLE[sdk=iphoneos*] = aarch64-apple-ios
+RUST_TRIPLE[sdk=iphonesimulator*][arch=arm64] = aarch64-apple-ios-sim
+RUST_TRIPLE[sdk=iphonesimulator*][arch=x86_64] = x86_64-apple-ios
+LIBRARY_SEARCH_PATHS = $(inherited) "$(SRCROOT)/../../target/$(RUST_TRIPLE)/release"
+OTHER_LDFLAGS = $(inherited) -lremote_core -framework Security -framework SystemConfiguration -framework CoreFoundation -lz -lc++
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case "${1:-device}" in
+    device)
+        sdk=iphoneos
+        triple=aarch64-apple-ios
+        arch=arm64
+        destination='generic/platform=iOS'
+        ;;
+    simulator)
+        sdk=iphonesimulator
+        arch=$(uname -m)
+        triple=aarch64-apple-ios-sim
+        if [[ "$arch" == x86_64 ]]; then triple=x86_64-apple-ios; fi
+        destination='generic/platform=iOS Simulator'
+        ;;
+    *) echo "Usage: $0 [device|simulator]" >&2; exit 2 ;;
+esac
+
+if ! xcrun --sdk "$sdk" --show-sdk-path >/dev/null 2>&1; then
+    echo "未找到 $sdk SDK，请将 DEVELOPER_DIR 指向完整 Xcode 的 Contents/Developer。" >&2
+    exit 1
+fi
+if ! rustup target list --installed | grep -qx "$triple"; then
+    echo "缺少 Rust 目标，可执行 rustup target add $triple。" >&2
+    exit 1
+fi
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+cargo build --locked --release -p remote-core --lib --target "$triple" --target-dir "$PWD/target"
+derived="$PWD/target/ios-$sdk"
+xcodebuild -project apps/ios/Remote.xcodeproj -scheme Remote -configuration Release \
+    -sdk "$sdk" -destination "$destination" -derivedDataPath "$derived" \
+    ARCHS="$arch" CODE_SIGNING_ALLOWED=NO build
+
+app="$derived/Build/Products/Release-$sdk/Remote.app"
+for item in Remote PlugIns/Broadcast.appex/Broadcast ui/index.html ui/app.js ui/styles.css; do
+    test -s "$app/$item" || { echo "构建缺少 $item" >&2; exit 1; }
+done
+printf '未签名应用位于 %s\n' "$app"

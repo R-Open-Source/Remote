@@ -1,0 +1,44 @@
+# Remote for iPhone 和 iPad
+
+支持 iOS / iPadOS 17 及以上。进入 Remote，填写本机可以访问的 Reign 账号入口地址，详见[登录与授权](../../README.md#登录与授权)，由系统 Safari 完成授权。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
+
+- **作为主控端**，可查看对端画面，在对方允许后使用触摸、键盘和文本输入。目标桌面已安装 Rift 且允许打开终端时，可点「Rift」。
+- **作为共享端**，对方只能查看。Remote 不会在 iOS 注入系统按键或触摸，不转发相机或麦克风。请先隐藏通知及敏感内容，系统可能遮蔽受保护画面。
+
+## 在 iPhone 上共享
+
+**iOS 27 及以上**使用系统 [ScreenCaptureKit 共享选择器](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)。点「共享本机屏幕」，等双方确认指纹后，再在系统选择器里批准共享。系统的屏幕采集后台模式允许切换应用时继续提供画面。此分支需要带 iOS 27 SDK 和 Swift 6.4 或更新编译器的完整 Xcode。
+
+**iOS 17 至 26**使用 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。点「共享本机屏幕」，在弹窗点击系统直播按钮，确认 Remote 并开始直播。留在 Remote 中等待共享码，核对另一台设备的指纹后点「开始共享」。系统直播在配对前启动，扩展在双方确认前丢弃所有画面。仅从控制中心单独启动扩展无法建立 Remote 会话。
+
+在 Remote 点「停止共享」或从系统停止直播即可结束。拒绝授权、连接失效或应用退出也会停止。若设备时间错误、授权过期或后台进程被系统终止，请重新登录并发起一次新共享。
+
+## 构建和签名
+
+以下命令在 Remote 仓库根目录运行。依赖准备见[构建说明](../../docs/build.md)。使用完整 Xcode、Rust stable 和 CMake。
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+./apps/ios/build.sh device
+./apps/ios/build.sh simulator
+```
+
+Intel Mac 模拟器改用 `x86_64-apple-ios`。脚本生成 Rust 静态库及未签名应用，检查主程序、扩展和本地页面资源。真机包在 `target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app`。使用模拟器可验证界面和主控流程，系统直播及跨应用后台共享需要真机验收。
+
+真机安装请先在 [Remote.xcconfig](Remote.xcconfig) 将 `REMOTE_BUNDLE_ID` 设为自己的唯一标识，例如 `com.example.remote`。用 Xcode 打开 [Remote.xcodeproj](Remote.xcodeproj)，在 Remote 和 Broadcast 两个目标选择相同签名团队，两者共用 `group.com.example.remote` 形式的 App Group。保留扩展的 `.broadcast` 后缀。两个目标的配置文件与描述文件都需要包含该 [App Groups 权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。选择 Remote scheme、目标真机，执行 Run。
+
+## 隔离和回归
+
+授权页通过系统 Safari 打开，主程序内的 WKWebView 只加载签名包中本地页面。iOS 17 至 26 的主程序与扩展只通过专用 App Group 内的一次性 Unix 域套接字交互。主程序只移交短期访问授权，不传刷新令牌。授权、指纹和视频帧不会写入共享文件，也不会将令牌交给页面。扩展进程独立持有 Route 会话。主程序断开套接字时，扩展停止采集和传输。
+
+运行 `./apps/ios/check.sh` 可在 macOS 上检查项目引用、配置、套接字传输与断开、模拟画面旋转缩放和 JPEG 编码。安装有 Catalyst 头文件时还会对两个目标执行 Swift 类型检查。这些检查不能代替 iPhoneOS 链接或真机测试。
+
+若已构建同一版本的 macOS 客户端，可运行 `REMOTE_MAC_LIB="$PWD/target/release/libremote_core.a" ./apps/ios/check.sh` 额外验证 Swift 调用实际 Rust 接口、离线启动和拒绝无效授权的行为。
+
+建议真机分别验证以下操作。
+
+1. 两端登录，按需允许本地网络访问。在确认前取消、拒绝或输入错误共享码，确认没有画面传输。
+2. 双方同意后切换前后台并旋转设备，确认画面方向正确。结束系统直播后，另一端应断开。再次连接须重新授权。
+3. 用其他设备分别尝试向 iOS 注入操作和打开 Rift。iOS 端应始终只允许查看。
+4. 从 iOS 控制允许输入的桌面，验证触控、键盘、中文文本和 Rift。中断直连后核对路径显示及权限，退出登录后验证连接失效。

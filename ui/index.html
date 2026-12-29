@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Remote</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
+      <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M10.5 19.5h3"/></symbol>
+      <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.4M7 17.5h.4"/></symbol>
+      <symbol id="external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14m0-10H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+      <symbol id="share" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M12 21V8m-4 4 4-4 4 4"/></symbol>
+      <symbol id="lock" viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2"/><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M12 14v3"/></symbol>
+      <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></symbol>
+      <symbol id="keyboard" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5.6 9h.1m4.1 0h.1m4.1 0h.1m4.1 0h.1M5.6 12h.1m4.1 0h.1m4.1 0h.1m4.1 0h.1M8 15h8" stroke-width="2"/></symbol>
+      <symbol id="stop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m0-8h11m-4-4 4 4-4 4"/></symbol>
+      <symbol id="back" viewBox="0 0 24 24"><path d="M17 4 5 12l12 8Z"/></symbol>
+      <symbol id="home" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+      <symbol id="recents" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    </defs>
+  </svg>
+  <main id="setup" data-phase="offline">
+    <header>
+      <div class="brand">
+        <svg width="36" height="36" viewBox="0 0 128 128" aria-hidden="true">
+          <defs><linearGradient id="blue" x1="0" y1="0" x2=".84" y2="1"><stop stop-color="#409eff"/><stop offset=".64" stop-color="#1663ed"/><stop offset="1" stop-color="#1447cb"/></linearGradient></defs>
+          <rect x="1" y="1" width="126" height="126" rx="30" fill="url(#blue)"/>
+          <path d="M52 87H32a10 10 0 0 1-10-10V39a10 10 0 0 1 10-10h62a10 10 0 0 1 10 10v18" fill="none" stroke="white" stroke-width="10" stroke-linecap="round"/>
+          <path d="M50 58a5 5 0 0 1 6-6l45 15c5 1.7 5.1 7.5.5 9.4L89 81l15 15a6.7 6.7 0 0 1-9.5 9.5L79 90l-4.6 12.5c-1.7 4.7-7.9 4.5-9.4-.2Z" fill="#aeffeb"/>
+        </svg>Remote
+      </div>
+      <div class="device"><svg class="ic" aria-hidden="true"><use id="localIcon" href="#screen"/></svg><span id="localName">本机</span></div>
+    </header>
+    <div class="scene" aria-hidden="true">
+      <svg class="art" viewBox="0 0 500 420" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1">
+            <stop stop-color="#2365ef"/><stop offset=".52" stop-color="#63caff"/><stop offset=".76" stop-color="#ddfdf9"/><stop offset="1" stop-color="#99e1ff"/>
+          </linearGradient>
+          <linearGradient id="water" x2=".1" y2="1"><stop stop-color="#81eeed"/><stop offset="1" stop-color="#3292ff"/></linearGradient>
+          <linearGradient id="case" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d2e6ff"/></linearGradient>
+          <linearGradient id="base" x2="0" y2="1"><stop stop-color="#849ccf"/><stop offset="1" stop-color="#dae7ff"/></linearGradient>
+          <linearGradient id="edge" x2="1" y2="0"><stop stop-color="#92bbec"/><stop offset=".14" stop-color="#dbeeff"/><stop offset=".86" stop-color="#eaf3ff"/><stop offset="1" stop-color="#91b4e7"/></linearGradient>
+          <linearGradient id="arrow" x2="1" y2=".9"><stop stop-color="#569eff"/><stop offset="1" stop-color="#1747eb"/></linearGradient>
+          <radialGradient id="shadow"><stop stop-color="#265cc9" stop-opacity=".25"/><stop offset="1" stop-color="#265cc9" stop-opacity="0"/></radialGradient>
+          <g id="wallpaper">
+            <path fill="url(#sky)" d="M0 0h340v202H0z"/>
+            <circle cx="208" cy="90" r="31" fill="#fffada"/>
+            <path fill="#fff" opacity=".86" d="M8 55h111c-8-4-12-4-23-4-3-7-10-10-18-9-8-14-31-12-38 2-11-2-17 1-20 7Z M96 83h70c-6-3-9-4-16-3-8-12-22-11-30-2-12-2-16 4-24 5Zm169-45h75v-9c-13-4-17-1-19 1-7-11-25-9-29 1-8 0-15 2-27 7Z"/>
+            <path d="M155 50q6-1 8 3 1-6 7-7m-33 12q4 0 6 3 0-4 5-6m28 8q4 0 5 2 0-4 5-5" stroke="#153e97" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+            <path d="M0 126 60 92l28 7 16-5 27 12 9-1 37 16 13-6 23-8 17 5 30-20 14-4 10 3 19-11 38 5v60H0Z" fill="#68b9fc"/>
+            <path d="M0 76c28 12 50 20 60 28l24 9 35-5 25 8 38 15 80-18 23-12 11 1 45-35v76H0Z" fill="#3189f5"/>
+            <path d="M0 100c35 8 64 15 74 21l21-1 17 8 29 5 62 4 34-13 25-10 27-5 51-24v67H0Z" fill="#1a5adc"/>
+            <path d="M0 132h340v70H0Z" fill="url(#water)"/>
+            <path d="m180 134 61 1-10 2 13 2-46 2 26 2-30 3 26 2-17 3 11 1-7 2-20-4 11-3-16-1 11-3-23-2 25-2Z" fill="#faffe5"/>
+            <path d="m113 152 30-1m-12 4h25m26 1h40m-22 4h11m46-12h28m-59 24h21m-112-4h44m-26 10h36m-11 8h21" stroke="#bcf9ff" stroke-width="1.3" stroke-linecap="round"/>
+            <path d="M0 114q56 12 73 21l23 4 32 13-69 1-59-4Z" fill="#174fc1"/>
+            <path d="M0 129q74 24 94 38l31 6 28 17 50 12H0Zm340-8q-24 12-51 19l-39 15h43l47-5Z" fill="#103aa1"/>
+            <path d="M0 174 36 163l13-19 4 12 3-5 12 27 26 2 4-11 6 14 12 1 16 18H0Zm340-30-36 17-11-15-9 22-31 10-27 24h114Z" fill="#0d2875"/>
+          </g>
+          <clipPath id="display"><rect width="340" height="202" rx="6"/></clipPath>
+          <clipPath id="mobile"><rect width="86" height="169" rx="14"/></clipPath>
+        </defs>
+        <ellipse cx="241" cy="345" rx="214" ry="30" fill="url(#shadow)"/>
+        <g stroke="#88b8fa" fill="none">
+          <circle cx="235" cy="202" r="193" opacity=".32"/>
+          <circle cx="235" cy="202" r="172" stroke-dasharray="3 5" opacity=".5"/>
+          <path d="M66 48h13m-6.5-6.5v13m366 79h10m-5-5v10m-371 166h9m-4-4v9m309 68h11m-5.5-5.5v11" stroke-width="2"/>
+        </g>
+        <circle cx="331" cy="35" r="4.4" fill="#71b7ff"/>
+        <circle cx="26" cy="225" r="3.5" fill="#5ddfc6"/>
+        <g transform="translate(55 83)">
+          <path d="M147 213h70l3 39 19 5v5H125v-5l19-5Z" fill="url(#base)" stroke="#97b5db"/>
+          <rect x="125" y="255" width="114" height="5" rx="2.5" fill="url(#edge)"/>
+          <rect y="4" width="364" height="226" rx="18" fill="#8aa8dc"/>
+          <rect width="364" height="226" rx="18" fill="url(#case)" stroke="#a7c2ee" stroke-width="2"/>
+          <rect x="6" y="6" width="352" height="214" rx="13" fill="#142b59"/>
+          <g transform="translate(12 12)" clip-path="url(#display)"><use href="#wallpaper"/></g>
+          <circle cx="182" cy="9" r="1.7" fill="#3d5d98"/>
+        </g>
+        <ellipse cx="387" cy="360" rx="85" ry="12" fill="url(#shadow)"/>
+        <g transform="translate(339 175)">
+          <rect x="-3" width="103" height="185" rx="22" fill="#7a99cc"/>
+          <rect width="102" height="185" rx="22" fill="url(#case)" stroke="#a1b8e0" stroke-width="1.5"/>
+          <rect x="3" y="3" width="96" height="179" rx="20" fill="#142b59"/>
+          <g transform="translate(8 8)" clip-path="url(#mobile)">
+            <use href="#wallpaper" transform="translate(-132) scale(.84)"/>
+            <rect x="28" y="5" width="30" height="7" rx="3.5" fill="#142b59"/>
+            <rect x="26" y="162" width="34" height="3" rx="2" fill="white" opacity=".9"/>
+          </g>
+        </g>
+        <path d="M384 266C293 353 146 305 209 203" fill="none" stroke="#1354c3" stroke-width="5" stroke-opacity=".35"/>
+        <path d="M384 266C293 353 146 305 209 203" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="3 10"/>
+        <circle cx="384" cy="266" r="16" fill="#b6ffec" opacity=".55"/>
+        <circle cx="384" cy="266" r="8" fill="#60ffd7" stroke="#fff" stroke-width="3"/>
+        <g transform="translate(175 155) rotate(4)">
+          <path d="M2 10Q0 2 8 4l59 18q9 3 0 8L48 38l18 18q5 5 0 10l-6 6q-5 5-10-1L32 53l-6 16q-4 10-8-1Z" fill="#1c46a5" opacity=".35" transform="translate(0 6)"/>
+          <path d="M2 10Q0 2 8 4l59 18q9 3 0 8L48 38l18 18q5 5 0 10l-6 6q-5 5-10-1L32 53l-6 16q-4 10-8-1Z" fill="url(#arrow)" stroke="white" stroke-width="5" stroke-linejoin="round"/>
+        </g>
+      </svg>
+    </div>
+    <section id="panel">
+      <div id="offline">
+        <h1>连接你的设备</h1>
+        <p>在两台设备上登录同一 Reign 账号，<br>即可共享屏幕或发起远程控制。</p>
+        <form id="signin" novalidate>
+          <label for="issuer">Reign 服务器地址</label>
+          <div class="address">
+            <svg class="ic" aria-hidden="true"><use href="#server"/></svg>
+            <input id="issuer" type="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://reign.example.com" value="http://localhost:8780" required>
+          </div>
+          <button class="primary" type="submit">登录 Reign <svg class="ic" aria-hidden="true"><use href="#external"/></svg></button>
+        </form>
+        <p class="hint"><svg class="ic" aria-hidden="true"><use href="#lock"/></svg>将在系统浏览器中完成授权</p>
+      </div>
+      <div id="login" hidden>
+        <i class="spinner"></i>
+        <h1>等待浏览器授权</h1>
+        <p>请在系统浏览器中登录 Reign 并确认授权，完成后返回 Remote。</p>
+        <button class="stop">取消登录</button>
+      </div>
+      <div id="idle" hidden>
+        <h1>连接远程设备</h1>
+        <p>在另一台设备上选择「共享本机屏幕」，<br>然后在这里输入对方显示的共享码。</p>
+        <form id="join" novalidate>
+          <label for="code">8 位共享码</label>
+          <input id="code" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0000 0000" required>
+          <button type="submit" class="primary">连接设备</button>
+        </form>
+        <button id="host"><svg class="ic" aria-hidden="true"><use href="#share"/></svg>共享本机屏幕</button>
+        <p id="broadcast" hidden>iOS 通过系统屏幕直播共享画面，仅支持观看。</p>
+      </div>
+      <div id="waiting" hidden>
+        <div id="invite">
+          <h1>本机共享码</h1>
+          <p>在另一台设备上登录同一账号，输入以下共享码。核对指纹并确认后才会共享画面。</p>
+          <output id="inviteCode" class="digits"></output>
+          <p class="hint"><i class="spinner"></i>等待对方连接</p>
+        </div>
+        <div id="joining">
+          <i class="spinner"></i><h1>正在连接设备</h1>
+        </div>
+        <button class="stop">取消等待</button>
+      </div>
+      <div id="verify" hidden>
+        <h1>核对设备指纹</h1>
+        <p>请确认 <strong class="peer"></strong> 和本机显示的指纹完全相同。若不一致，请拒绝连接。</p>
+        <output id="fingerprint" class="digits"></output>
+        <div id="permissions">
+          <label id="controlRow"><input type="checkbox" id="control">允许对方控制本机</label>
+          <label id="riftRow"><input type="checkbox" id="rift">允许对方打开本机 Rift 终端</label>
+          <p id="consent"></p>
+        </div>
+        <button id="approve" class="primary">确认指纹一致</button>
+        <button class="stop">拒绝连接</button>
+      </div>
+      <div id="connecting" hidden>
+        <i class="spinner"></i><h1>正在建立连接</h1>
+        <p>等待双方确认后优先尝试 P2P 直连，无法直连时使用中继。</p>
+        <button class="stop">取消连接</button>
+      </div>
+      <div id="sharing" hidden>
+        <h1><i class="record"></i>正在共享屏幕</h1>
+        <p id="rights"></p>
+        <div class="session-info">
+          <div>对方设备<strong class="peer"></strong></div>
+          <div>连接路径<strong class="path"></strong></div>
+        </div>
+        <button class="stop danger"><svg class="ic" aria-hidden="true"><use href="#stop"/></svg>停止共享</button>
+      </div>
+      <p id="status" role="status" hidden></p>
+      <div id="account" hidden>
+        <span id="accountName"></span>
+        <button id="logout"><svg class="ic" aria-hidden="true"><use href="#exit"/></svg>退出登录</button>
+      </div>
+    </section>
+  </main>
+  <main id="viewer" hidden>
+    <div class="bar">
+      <div class="details"><strong class="peer"></strong><span class="path"></span></div>
+      <span id="mode"></span>
+      <button id="openRift" title="在对方设备上打开 Rift 终端"><svg class="ic" aria-hidden="true"><use href="#terminal"/></svg>Rift</button>
+      <button id="keyboardBtn" aria-expanded="false" aria-controls="keys" aria-label="键盘和文字输入" title="键盘和文字输入"><svg class="ic" aria-hidden="true"><use href="#keyboard"/></svg></button>
+      <button class="stop danger">断开</button>
+    </div>
+    <div id="stage" tabindex="0" aria-label="远程屏幕">
+      <span id="awaitImage">等待对方共享画面…</span>
+      <canvas id="image" hidden></canvas>
+    </div>
+    <div id="android" hidden>
+      <button data-action="back" aria-label="返回"><svg class="ic" aria-hidden="true"><use href="#back"/></svg></button>
+      <button data-action="home" aria-label="主屏幕"><svg class="ic" aria-hidden="true"><use href="#home"/></svg></button>
+      <button data-action="recents" aria-label="最近任务"><svg class="ic" aria-hidden="true"><use href="#recents"/></svg></button>
+    </div>
+    <div id="keys" hidden>
+      <div class="hotkeys" id="hotkeys"></div>
+      <form id="sendText">
+        <input id="text" placeholder="发送文字到当前输入位置" autocomplete="off" aria-label="发送文字" spellcheck="false">
+        <button class="primary" type="submit">发送</button>
+      </form>
+    </div>
+  </main>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

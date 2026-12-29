@@ -1,0 +1,19 @@
+# Remote 原生界面约定
+
+每端只加载本地 ui/index.html、ui/app.js、ui/styles.css，无第三方资源。禁止外部导航和 iframe。原生启动 remote_start，页面 ready 后主线程每 16–32ms 调 remote_poll 循环取事件，每次最多 12 个，字符串用 remote_free 释放。只向本地页面派发 window.remoteEvent(JSON对象)，安全序列化。页面发命令使用 window.webkit.messageHandlers.remote.postMessage(JSON.stringify(cmd))、window.RemoteNative.postMessage(JSON.stringify(cmd)) 或 window.chrome.webview.postMessage(JSON.stringify(cmd))。JS 启动后发 {type:"ready"}。原生先等待此消息再开始 poll。原生响应以下特别事件，其余直接派发。不要打印 JSON 或令牌。
+
+- {type:"openUrl",url} 仅由 Rust 生成，原生用系统浏览器打开 Reign OAuth，不能接受 JS 的 openUrl 命令。
+- {type:"capture",control:bool} Android 原生启动 MediaProjection + 前台服务与可选无障碍权限，iOS ReplayKit 扩展开始交付画面。此时才允许系统截屏。原生传 JPEG 到 remote_frame，控制只在当前会话内有效。没权限、系统终止时发送 {type:"captureError",message} 给 Rust。
+- {type:"input",event} 仅 Android 原生被控，event 见下文。{type:"stopCapture"} 立即释放截屏/输入。桌面 Rust 完成这些工作。原生进程退出/关闭时发送 {type:"stop"} 给 Rust。
+
+## 页面 → Rust
+
+每条命令具有 type。ready、login（issuer 为 Reign 根地址，默认本地 http://localhost:8780）、logout、host（申请生成8位共享码）、join（code 为8位数字字符串）、approve（双方核对指纹，主机额外传 control 布尔值，默认为只看，iOS 禁止开启；rift 布尔值，默认关闭，有 control 且有安装的主机才能同意）、stop（取消登录/配对/结束会话）、input（event 对象）、rift（请求目标机打开）。只有原生可发 captureError。
+
+event 是 {kind:"pointer",action:"move"|"down"|"up",x:0..1,y:0..1,button:0|2} 或 {kind:"scroll",dy:正数向下,dx:数值} 或 {kind:"key",code:"KeyA" 等 DOM KeyboardEvent.code,down:布尔} 或 {kind:"text",text:"..."} 或 {kind:"release"}。Android 支持 {kind:"system",action:"back"|"home"|"recents"}。拖动时用 pointer 序列，点击 down+up。限制移动频率。主控丢焦发 release。
+
+## Rust → 页面
+
+- {type:"state",phase,platform,issuer,user,code,peer,role,fingerprint,control,rift,path,message} 全量快照，除了 control、rift 布尔型以外均为字符串，空字段为空串。phase 是 offline（显示登录）、login（等系统浏览器登录）、idle（已登录可选共享或连接）、waiting（role 为 host 展示code等待或 viewer 正在加入）、verify（显示对端 peer 如 macOS 和双方一致 fingerprint，两边核对后 approve，主机选择授权）、connecting（已确认等待或正在建立）、live（主机或查看端）。platform 为本机平台，role 为 host/viewer 或空，user 为账号名，rift 在 verify 时表示主机已装，在 live 表示可直接打开，control 在 verify 时表示对端可被控或本机可被控，在 live 时为实际权限，path 为 P2P · QUIC / P2P · TCP / Relay。message 为当下状态提示或失败详情。更新时勿重置已编辑的输入。iOS 被控仅可观看。
+- {type:"frame",jpeg} jpeg 为不含前缀的 base64 JPEG，按实际画面坐标映射。
+- {type:"notice",message} 短提示。

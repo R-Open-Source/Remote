@@ -1,0 +1,42 @@
+manifest_version = 1
+app_id = "remote"
+service_id = "remote"
+name = "Remote 远程协助"
+release = "0.1.1"
+min_reign = "0.2.0"
+kind = "service"
+route_major = 1
+api_major = 1
+storage = "none"
+data_version = 1
+isolation = "personal"
+
+[[capabilities]]
+id = "connect"
+label = "配对同一账号的设备并中继加密数据，屏幕共享和控制需被控设备确认"
+
+[[operations]]
+name = "session.attach"
+mode = "bidi"
+codec = "json"
+protection = "transport"
+scope = "remote:connect"
+message_max = 32768
+idle_ms = 60000
+lifetime_ms = 3600000
+bytes_per_second = 131072
+deadline_ms = 5000
+retry = "never"
+
+[[operations]]
+name = "relay.attach"
+mode = "bidi"
+codec = "bytes"
+protection = "end_to_end"
+scope = "remote:connect"
+message_max = 4194304
+idle_ms = 60000
+lifetime_ms = 3600000
+bytes_per_second = 16777216
+deadline_ms = 5000
+retry = "never"

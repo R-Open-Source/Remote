@@ -1,0 +1,162 @@
+// Run with a local Playwright install, e.g. node ui/tests/flow.cjs.
+// BROWSER=webkit selects WebKit. BROWSER_BINARY overrides the executable.
+// PREVIEWS=1 also saves the two initial screens. No external connections.
+const { chromium, webkit } = require("playwright-core");
+const { pathToFileURL } = require("node:url");
+const { resolve } = require("node:path");
+const { mkdirSync } = require("node:fs");
+const assert = require("node:assert/strict");
+
+const index = pathToFileURL(resolve(__dirname, "../index.html")).href;
+const previewDir = resolve(__dirname, "../../dist/previews");
+const engine = process.env.BROWSER === "webkit" ? webkit : chromium;
+const errors = [];
+
+async function run(browser, platform, width, height) {
+  const mobile = platform === "iOS" || platform === "Android";
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, offline: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(3000);
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+  await page.addInitScript(platform => {
+    window.sent = [];
+    const bridge = { postMessage(data) { window.sent.push(JSON.parse(data)); } };
+    if (platform === "Windows") {
+      window.chrome ||= {};
+      window.chrome.webview = bridge;
+    } else if (platform === "Android") {
+      window.RemoteNative = bridge;
+    } else {
+      window.webkit = { messageHandlers: { remote: bridge } };
+    }
+  }, platform);
+  await page.goto(index);
+  const events = () => page.evaluate(() => window.sent.splice(0));
+  const click = selector => page.locator(selector).click();
+  const state = (phase, data = {}) => page.evaluate(values => window.remoteEvent(values),
+    { type: "state", platform, phase, control: false, rift: false, user: "", issuer: "", message: "", ...data });
+  assert.deepEqual(await events(), [{ type: "ready" }]);
+  await state("offline");
+  assert(await page.locator("#offline").isVisible());
+  assert.equal(await page.inputValue("#issuer"), mobile ? "" : "http://localhost:8780");
+  if (process.env.PREVIEWS && (platform === "macOS" || platform === "iOS")) {
+    mkdirSync(previewDir, { recursive: true });
+    await page.screenshot({ path: resolve(previewDir, (mobile ? "phone" : "desktop") + ".png") });
+  }
+  await page.fill("#issuer", "http://reign.example.net");
+  await click("#signin button");
+  assert.equal((await events()).length, 0);
+  await page.fill("#issuer", "https://reign.example.net/");
+  await state("offline");
+  await click("#signin button");
+  assert.deepEqual(await events(), [{ type: "login", issuer: "https://reign.example.net" }]);
+  await state("login");
+  await click("#login .stop");
+  assert.deepEqual(await events(), [{ type: "stop" }]);
+  await state("idle", { user: "<script>", issuer: "https://reign.example.net" });
+  await page.fill("#code", "0123 4567");
+  await state("idle");
+  await click("#join button");
+  assert.deepEqual(await events(), [{ type: "join", code: "01234567" }]);
+  await click("#host");
+  assert.deepEqual(await events(), [{ type: "host" }]);
+  await state("waiting", { role: "host", code: "01234567" });
+  assert.equal(await page.textContent("#inviteCode"), "0123 4567");
+  const verify = { role: "host", peer: "macOS", control: true, rift: true, fingerprint: "149F 00FA DF19" };
+  await state("verify", verify);
+  assert(!(await page.isChecked("#control")));
+  assert(await page.isDisabled("#rift"));
+  if (platform !== "iOS") {
+    await click("#control");
+    await click("#rift");
+    await state("verify", verify);
+    assert(await page.isChecked("#rift"));
+  }
+  await click("#approve");
+  assert.deepEqual(await events(), [{ type: "approve", control: platform !== "iOS", rift: platform !== "iOS" }]);
+  await state("connecting");
+  await state("live", { ...verify, path: "P2P · QUIC" });
+  await click("#sharing button");
+  assert.deepEqual(await events(), [{ type: "stop" }]);
+
+  await state("idle");
+  await state("verify", { ...verify, role: "viewer" });
+  await click("#approve");
+  assert.deepEqual(await events(), [{ type: "approve" }]);
+  const desktop = { role: "viewer", peer: "macOS", path: "Relay", control: true, rift: true };
+  const frame = async () => {
+    await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 640;
+      c.height = 360;
+      window.remoteEvent({ type: "frame", jpeg: c.toDataURL("image/jpeg").split(",")[1] });
+    });
+    await page.waitForSelector("#image");
+  };
+  await state("live", desktop);
+  await frame();
+  const screen = await page.locator("#image").boundingBox();
+  assert(Math.abs(screen.width / screen.height - 16 / 9) < 0.01);
+  assert(screen.width > 0 && screen.height > 0 && screen.width <= width && screen.height < height);
+  const x = screen.x + screen.width / 2, y = screen.y + screen.height / 2;
+  if (mobile) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  const pointer = (await events()).find(cmd => cmd.event.action === "down");
+  assert(pointer && Math.abs(pointer.event.x - .5) < .01 && Math.abs(pointer.event.y - .5) < .01);
+  // Drag past the edge. A pointer-up must reach the host, clamped to
+  // the last visible pixel of the screen rather than the letterbox.
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(2, height - 1, { steps: 4 });
+  await page.mouse.up({ button: "right" });
+  const up = (await events()).find(cmd => cmd.event?.action === "up");
+  assert(up?.event.button === 2 && up.event.x >= 0 && up.event.x < .1 &&
+    up.event.y > .9 && up.event.y <= 1);
+  await page.dispatchEvent("#image", "wheel", { deltaX: 0, deltaY: 60 });
+  assert((await events()).some(cmd => cmd.event?.kind === "scroll" && cmd.event.dy > 0));
+  await page.keyboard.press("a");
+  const key = (await events()).filter(cmd => cmd.event.kind === "key").map(cmd => cmd.event.down);
+  assert.deepEqual(key, [true, false]);
+  await click("#openRift");
+  assert((await events()).some(cmd => cmd.type === "rift"));
+  await click("#keyboardBtn");
+  await page.fill("#text", "终端");
+  await click("#sendText button");
+  assert((await events()).some(cmd => cmd.event?.text === "终端"));
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  assert((await events()).some(cmd => cmd.event?.kind === "release"));
+  await state("connecting");
+  assert(!(await page.isVisible("#image")));
+  await state("live", { ...desktop, peer: "Android", rift: false });
+  await frame();
+  await click("[data-action=home]");
+  assert((await events()).some(cmd => cmd.event?.action === "home"));
+  await state("idle");
+  await state("live", { role: "viewer", peer: "iOS", path: "P2P · TCP" });
+  await frame();
+  assert(!(await page.isVisible("#openRift")) && !(await page.isVisible("#keyboardBtn")));
+  await events();
+  await page.mouse.click(x, y);
+  await page.keyboard.press("a");
+  assert.equal((await events()).length, 0);
+  await click("#viewer .stop");
+  assert.deepEqual(await events(), [{ type: "stop" }]);
+  await state("idle");
+  await click("#logout");
+  assert.deepEqual(await events(), [{ type: "logout" }]);
+  await context.close();
+  console.log(platform + " bridge and UI OK (" + width + "×" + height + ")");
+}
+
+(async () => {
+  const browser = await engine.launch({ executablePath: process.env.BROWSER_BINARY });
+  try {
+    for (const args of [["macOS", 1040, 700], ["iOS", 390, 844], ["Android", 320, 568], ["Windows", 844, 390]]) {
+      await run(browser, ...args);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+})().catch(err => { console.error(err, errors); process.exitCode = 1; });

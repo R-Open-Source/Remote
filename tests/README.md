@@ -1,0 +1,38 @@
+# 用临时 Reign 验证 Remote
+
+需要相邻的 `Reign` 0.2.0 源码、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。
+
+```sh
+cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
+cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign-client --example route-check
+cargo build --locked -p remote-server
+cargo build --locked -p remote-core --lib
+cargo build --locked -p remote-core --example probe
+python3 -B tests/reign.py --with-bridge
+python3 -B tests/reign.py --with-bridge --portal
+```
+
+只测签名安装、账号授权和服务准入时，可省去两条 `remote-core` 的编译命令并运行 `python3 -B tests/reign.py --service-only`。添加 `--with-bridge` 需要调试版原生动态库。
+
+测试在临时目录生成发布密钥、服务包、Reign 数据库和两个本地测试账号。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 输出一次「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
+
+- 安装后检查受管服务的双向 TLS 注册及健康状态，分别完成桌面端和移动端的 OAuth PKCE 授权，验证同一账号共享个人空间，另一账号不能指定该空间。缺少权限、降低中继保护级别、错误的信令格式和无效配对码均须失败。
+- `--with-bridge` 通过原生 C 接口发起 OAuth，依次验证未登录、拒绝授权、错误回调 state、正确授权、有效共享码在无授权或其他账号下无法加入、结束后免重复登录、退出后无法再加入。
+- `--portal` 创建独立临时设备入口。令发现端点中的公开端口和实际 Route 拨号端口不同，验证本机入口连通后仍需个人 OAuth，并检查 SDK 使用入口返回的实际地址。
+- 完整测试在同一主机运行两个 Rust 客户端，使用合成画面和输入。首轮要求实际建立 Route 点对点通道，主机需要至少一个可用的非回环网络接口。第二轮模拟直连不可用，要求建立经过 Reign 的加密 Relay。第三轮在直连期间模拟丢失数据通道，验证同一会话退到中继、静止画面恢复并接受新输入。第四轮使用桌面端和移动端的授权，核对只读中继不会传递控制输入，并保持在线超过初始的 12 秒授权租约。
+- 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
+
+这些测试覆盖传输和授权。屏幕采集、输入权限、跨网络可达性和 Rift 窗口行为需要各平台另行验证。
+
+要验证已经交付给本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist/server --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
+
+## Android 与 macOS 联调记录
+
+在隔离的 Android 15 ARM64 模拟器上安装开发 APK。使用临时 Reign 0.2.0、实际签名包和测试账号，通过 ADB 仅将模拟器的本机入口和 Route 测试端口映射到 Mac。Mac 端使用联调程序调用发布版 Rust 核心。测试未读取个人设备或个人账号。
+
+1. Android 在浏览器核对权限并点击允许，授权码回环返回 Remote，进入同账号设备连接页。
+2. Mac 核心使用同一账号独立授权，输入 Android 生成的共享码。双方显示同一指纹。Android 端允许操作，手动授予辅助功能和屏幕采集权限。
+3. 直连不可达时自动切换到 Relay。Mac 收到模拟器实际画面。经加密通道发出主页操作，模拟器回到桌面，Mac 端画面同步更新。
+4. Mac 结束会话后，Android 的 MediaProjection 已释放。再次创建共享码时执行了 OAuth 刷新，没有再次打开授权页。退出后 Reign 对应授权记录减少一条。
+
+模拟器端口映射只用于测试。没有在手机真机、Windows 实机或 iPhoneOS 环境重复这一流程。

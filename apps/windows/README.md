@@ -1,0 +1,29 @@
+# Remote · Windows x64
+
+在 Windows x64 上解压完整的 `Remote-Windows-x64.zip`，运行其中的 `Remote.exe`。应用包含 .NET 运行环境，网页控件使用本机的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序使用普通用户权限。共享只覆盖本机主屏幕，Windows 安全桌面、UAC 和更高完整性级别的窗口可能无法查看或操作。
+
+两端登录同一个 Reign 账号。一端生成共享码，另一端输入共享码。核对双方指纹后，在共享端选择是否允许输入和打开 Rift。共享期间可以从界面或右键单击通知区域的 Remote 图标停止共享。锁屏、注销、远程桌面断开或界面进程异常也会通知核心停止会话。
+
+## 构建与检查
+
+准备 64 位 Windows 交互式桌面、Visual Studio C++ 桌面工具和 Windows SDK、CMake、NASM、Rust MSVC 稳定版、.NET 10 SDK 以及最新的 WebView2 Runtime。Rust 依赖准备见[构建说明](../../docs/build.md)。首次发布需要还原 NuGet 和 Cargo 依赖。
+
+在 Remote 根目录打开 x64 Developer PowerShell 并执行
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+.\apps\windows\build.ps1
+```
+
+脚本按根目录锁文件构建 `remote_core.dll`，发布 WinForms 应用，压缩后重新解压，使用临时 WebView2 配置运行 `--smoke-test`。自检检查授权 URL 和命令限制，要求页面发出 ready，Rust 返回 Windows 未登录状态，页面收到并处理此状态。测试不会登录账号、截屏或控制其他设备。只有测试通过，脚本才替换 `dist\Remote-Windows-x64.zip` 并显示 SHA-256。可对已经解压的程序再次执行自检。
+
+```powershell
+$test = Start-Process .\Remote.exe -ArgumentList '--smoke-test' -PassThru -Wait
+$test.ExitCode
+```
+
+返回 0 表示启动自检通过。实际远控需要两台获得授权的测试设备。请分别核对只看模式、鼠标拖动、中文输入、打开 Rift、切换窗口时释放修饰键，以及点击停止或锁屏之后远端立即失去控制。
+
+## 实现边界
+
+页面、样式和脚本编入应用资源。WebView2 只解析这些本地资源，禁止外部导航、下载、新窗口、子框架和脚本调用主机对象。系统浏览器只会打开 Rust 登录流程生成的同源 Reign 授权地址。Remote 的 Route 连接、画面采集、输入验证和 Rift 调用都由 Rust 核心执行。桌面端没有本地 HTTP 服务。
