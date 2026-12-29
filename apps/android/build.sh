@@ -2,6 +2,7 @@
 # Signed debug APK for local arm64 testing. No Android device is modified here.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source scripts/build-paths.sh
 root="$PWD"
 app="$root/apps/android"
 case "$(uname -s)" in

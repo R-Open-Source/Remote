@@ -1,0 +1,135 @@
+name: Remote preview builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Targets to build
+        type: choice
+        options: [all, windows, ios, linux, linux-amd64, linux-arm64]
+        default: all
+
+# Artifacts stay unsigned until checked on the release host. No publisher key in CI.
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and start the unpacked Windows client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH += ";$env:ProgramFiles\NASM"
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+              choco install nasm -y --no-progress
+              if ($LASTEXITCODE) { throw "NASM installation failed" }
+          }
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+          dotnet --list-sdks
+          ./apps/windows/build.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: windows-x64
+          path: dist/Remote-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  ios:
+    if: inputs.platform == 'all' || inputs.platform == 'ios'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the iPhone app and broadcast extension
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup override set 1.100.1
+          ./apps/ios/check.sh
+          ./apps/ios/build.sh device
+          app=target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app
+          xcrun lipo -verify_arch arm64 "$app/Remote"
+          xcrun lipo -verify_arch arm64 "$app/PlugIns/Broadcast.appex/Broadcast"
+          mkdir -p dist
+          ditto -c -k --keepParent --norsrc "$app" dist/Remote-iOS-arm64-unsigned.zip
+      - name: Launch a fresh simulator and check the client stays running
+        run: |
+          set -euo pipefail
+          ./apps/ios/build.sh simulator
+          app=target/ios-iphonesimulator/Build/Products/Release-iphonesimulator/Remote.app
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          pid=$(xcrun simctl launch "$device" "$id" | awk '{print $NF}')
+          sleep 8
+          kill -0 "$pid"
+          xcrun simctl io "$device" screenshot dist/ios-simulator.png
+          xcrun simctl terminate "$device" "$id"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ios-arm64
+          path: |
+            dist/Remote-iOS-arm64-unsigned.zip
+            dist/ios-simulator.png
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Reign service · ${{ matrix.platform }}
+    if: inputs.platform == 'all' || startsWith(inputs.platform, 'linux')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform
+        with:
+          persist-credentials: false
+      - name: Test, build and check static linking
+        if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
+          rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+          rustup override set 1.100.1
+          source scripts/build-paths.sh
+          cargo test --locked -p remote-server -p remote-link -p remote-core
+          cargo build --locked --release -p remote-server --target "$TARGET"
+          cp "target/$TARGET/release/remote-server" remote-server
+          file remote-server
+          if readelf -l remote-server | grep 'INTERP'; then exit 1; fi
+          if readelf -d remote-server | grep '(NEEDED)'; then exit 1; fi
+          # Without a Reign bootstrap startup must fail immediately.
+          if ./remote-server </dev/null; then exit 1; fi
+          sha256sum remote-server
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform
+        with:
+          name: ${{ matrix.platform }}
+          path: remote-server
+          if-no-files-found: error
+          retention-days: 3

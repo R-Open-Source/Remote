@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Build one Reign service package. Never generate keys or overwrite an old release.
 set -eu
 
@@ -47,6 +47,7 @@ if [ -n "$binary" ]; then
     [ "$platform" != macos-arm64 ] || fail "预构建签名仅支持 Linux 服务包"
     [ -f "$binary" ] && [ -r "$binary" ] || fail "无法读取预构建服务端"
 else
+    source "$root/scripts/build-paths.sh"
     cargo build --manifest-path "$root/Cargo.toml" --locked --release --target-dir "$target_dir" \
         --target "$triple" -p remote-server --bin remote-server
     binary="$target_dir/$triple/release/remote-server"

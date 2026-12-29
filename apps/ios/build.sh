@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source scripts/build-paths.sh
 case "${1:-device}" in
     device)
         sdk=iphoneos

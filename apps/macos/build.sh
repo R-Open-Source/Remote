@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source scripts/build-paths.sh
 if [[ "$(uname -m)" != arm64 || "$(uname -s)" != Darwin ]]; then
     echo "请在 Apple Silicon Mac 上原生运行。" >&2
     exit 1

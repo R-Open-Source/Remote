@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import platform
+import re
 import secrets
 import select
 import subprocess
@@ -17,7 +18,7 @@ from pathlib import Path
 import bridge
 
 ROOT = Path(__file__).resolve().parents[1]
-REIGN = ROOT.parent / "Reign"
+REIGN = Path(os.environ.get("REMOTE_TEST_REIGN", ROOT.parent / "Reign")).resolve()
 BIN = REIGN / "target/debug"
 PROGRAM = ROOT / "target/debug/remote-server"
 PROBE = ROOT / "target/debug/examples/probe"
@@ -27,7 +28,7 @@ SIGNAL = ("remote", "session.attach")
 DISCOVERY = "/.well-known/oauth-authorization-server"
 
 # Use the same OAuth/CSRF and service installation fixtures as Reign. Only trust
-# the sibling checkout, never an existing deployment or a configured test URL.
+# a local checkout, never an existing deployment or a configured test URL.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(REIGN / "tests"))
 import e2e
@@ -145,8 +146,17 @@ def disposable(tmp, publisher, private=False):
             proc.wait()
 
 
-def install(admin, csrf, package):
-    assert "remote:connect" not in admin.call(DISCOVERY)["scopes_supported"]
+def install(admin, csrf, package, upgrading=False):
+    assert ("remote:connect" in admin.call(DISCOVERY)["scopes_supported"]) == upgrading
+    if upgrading:
+        token = admin.tokens(SCOPE, CLIENT)["access_token"]
+
+        def generation():
+            service, = admin.route(("core", "services.list"), token=token)["services"]
+            assert service["service_id"] == "remote" and service["status"] == "ready"
+            return service["generation"]
+
+        previous = generation()
     damaged = package[:-1] + bytes([package[-1] ^ 1])
     import_file(admin, csrf, damaged, status=400)
     ticket = import_file(admin, csrf, package)
@@ -155,7 +165,11 @@ def install(admin, csrf, package):
     fields = e2e.Inputs(preview).values
     assert fields["service"] == "remote"
     admin.call(HOME + "/action", dict(fields, action="install"), 303)
-    wait_for(admin, lambda page: "运行中" in page)
+    page = wait_for(admin, lambda page: "运行中" in page)
+    if upgrading:
+        version = re.search(r'^release = "([^"]+)"', (ROOT / "server/service.toml").read_text(), re.M)[1]
+        assert version in page and generation() > previous, "Service did not switch to this release"
+        print(f"PASS  upgraded to {version}, existing OAuth grant still valid", flush=True)
     assert "remote:connect" in admin.call(DISCOVERY)["scopes_supported"]
     print(
         "PASS  signature rejection, installation, mTLS registration and readiness",
@@ -291,10 +305,16 @@ def main():
         help="install the matching trusted release and publisher.pub instead of a temporary build",
     )
     parser.add_argument(
+        "--upgrade-from", type=Path,
+        help="install an older trusted package directory before the current --package-dir",
+    )
+    parser.add_argument(
         "--portal", action="store_true",
         help="use Reign's private local browser adapter, with a separate Route port",
     )
     args = parser.parse_args()
+    if args.upgrade_from and not args.package_dir:
+        parser.error("--upgrade-from also requires --package-dir")
     binaries = [BIN / "reign", Path(e2e.ROUTE)]
     if args.portal:
         binaries.append(BIN / "reign-portal")
@@ -312,8 +332,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="remote-reign-") as directory:
         tmp = Path(directory)
         publisher, package = bundle(tmp, args.package_dir)
+        if args.upgrade_from:
+            old_publisher, older = bundle(tmp, args.upgrade_from)
+            assert old_publisher == publisher, "Upgrade must use the same publisher"
         with disposable(tmp, publisher, args.portal) as (admin, csrf):
-            install(admin, csrf, package)
+            if args.upgrade_from:
+                install(admin, csrf, older)
+            install(admin, csrf, package, upgrading=bool(args.upgrade_from))
             second_token = permissions(admin, csrf)
             if args.with_bridge:
                 bridge.verify(admin, second_token, e2e.Inputs, library)

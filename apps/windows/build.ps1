@@ -19,8 +19,17 @@ $verify = Join-Path $work 'verify'
 $archive = Join-Path $work 'Remote-Windows-x64.zip'
 $output = Join-Path $dist 'Remote-Windows-x64.zip'
 
+$priorRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location $root
 try {
+    $separator = [char]31
+    $flags = @()
+    if ($priorRustFlags) { $flags += $priorRustFlags }
+    elseif ($env:RUSTFLAGS) { $flags += ($env:RUSTFLAGS -split ' +') }
+    foreach ($folder in @($HOME, $env:CARGO_HOME, $env:TEMP, $root)) {
+        if ($folder) { $flags += "--remap-path-prefix=$folder=/build" }
+    }
+    $env:CARGO_ENCODED_RUSTFLAGS = ($flags + '--remap-path-scope=all') -join $separator
     cargo build --locked --release -p remote-core --target x86_64-pc-windows-msvc --target-dir $target
     if ($LASTEXITCODE -ne 0) { throw 'Cargo could not build remote_core.dll.' }
     dotnet publish (Join-Path $PSScriptRoot 'Remote.csproj') -c Release -r win-x64 --self-contained true --artifacts-path (Join-Path $work 'dotnet') -o $publish -p:DebugSymbols=false -p:DebugType=None
@@ -60,6 +69,7 @@ try {
     }
     Get-FileHash -Algorithm SHA256 -LiteralPath $output
 } finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $priorRustFlags
     Pop-Location
     # The WebView2 browser can briefly retain files after its parent has exited.
     for ($attempt = 1; $attempt -le 10; $attempt++) {

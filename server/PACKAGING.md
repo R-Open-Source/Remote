@@ -45,7 +45,7 @@ rustup target add aarch64-unknown-linux-musl
 
 第二个参数省略时按 Rust 宿主选择平台。第三个参数可以指定输出目录，默认生成 `dist/remote-server-<版本>-<平台>.reign`。脚本会检查 Linux 静态链接，避免在精简容器中找不到动态加载器。未指定 `REIGN_PACK` 时脚本会从相邻 Reign 源码构建宿主工具。
 
-`reign-pack` 在写出前会验签、校验服务清单和客户端权限，写出后打印 SHA-256。包内仅含 `service.toml`、`clients.toml`、`platform` 和 `bin/server`。已有同名文件时停止，避免覆盖之前的包。发布新版需同步更新 `server/Cargo.toml`、锁文件及 `server/service.toml` 中的版本。
+`reign-pack` 在写出前会验签、校验服务清单和客户端权限，写出后打印 SHA-256。包内仅含 `service.toml`、`clients.toml`、`platform` 和 `bin/server`。已有同名文件时停止，避免覆盖之前的包。发布新版需同步更新根目录的 `Cargo.toml`、锁文件及 `server/service.toml` 中的版本。
 
 ## 使用预构建的 Linux 服务端
 

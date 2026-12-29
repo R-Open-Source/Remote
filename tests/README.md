@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要相邻的 `Reign` 0.2.0 源码、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。
+需要相邻的 `Reign` 0.2.0 源码、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -24,7 +24,9 @@ python3 -B tests/reign.py --with-bridge --portal
 
 这些测试覆盖传输和授权。屏幕采集、输入权限、跨网络可达性和 Rift 窗口行为需要各平台另行验证。
 
-要验证已经交付给本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist/server --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
+要验证已经下载到本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
+
+测试升级时，可以在上述命令后追加 `--upgrade-from /path/to/previous-release`。两个目录都要包含各自的包和同一发布者的 `publisher.pub`。脚本先安装旧版本、签发授权，再升级并检查新服务代次和原有授权，最后按同样的流程检查连接与撤销。不要指定不受信任的目录。
 
 ## Android 与 macOS 联调记录
 

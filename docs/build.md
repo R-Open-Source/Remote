@@ -14,3 +14,18 @@ Remote 使用 Rust 2024 edition。0.1.1 使用 Rust 1.100.1 验证。需要平�
 - macOS 应用使用本地签名，未进行 Apple 公证。Windows ZIP 解压后运行 `Remote.exe`，需要 WebView2。Android 开发包使用调试签名。
 - iPhone 和 iPad 分为主应用与广播扩展两个签名目标。未签名构建用于验证工程，真机安装请使用自己的证书和 App Group。
 - [Reign 服务打包](../server/PACKAGING.md)在可信签名机完成。签名私钥不进入仓库、CI 或 GitHub Release。安装端只接收受管服务包及发布者公钥。
+
+## 预发布核验
+
+[Remote preview builds](../.github/workflows/preview.yml) 通过 GitHub Actions 手动触发。它在 Windows 上启动已解压程序并测试 WebView2，使用 Xcode 构建 iOS 设备与模拟器应用，在两个 Linux 架构上运行 Rust 测试并构建静态服务程序。工作流只有读取仓库的权限。签名前要核对运行记录中的提交、构建输出和下载文件的摘要。
+
+在 Apple Silicon 签名机上，将 Windows ZIP 与未签名 iOS ZIP 放入独立的发布目录。使用同一个提交构建 macOS、Android 和三个服务包，按[服务打包步骤](../server/PACKAGING.md)签名。以下命令假定 `out` 里已有四端客户端、三个签名服务包和公钥。可信公钥要来自独立保存的发布记录，避免用待检查的附件为自身背书。
+
+```sh
+out="$PWD/target/preview"
+python3 -B scripts/release-licenses.py "$out"
+python3 -B scripts/verify-release.py "$out" --trusted-key "$TRUSTED_PUBLISHER" --write-checksums
+python3 -B scripts/verify-release.py "$out" --trusted-key "$TRUSTED_PUBLISHER"
+```
+
+脚本需要 Python 3.9 以上、curl 和支持 Ed25519 的 OpenSSL 3 或更新版本，可通过 `OPENSSL` 指定程序。许可脚本读取锁定的 Rust 依赖、Route SDK 自带的运行库条款和声明，缺少的第三方声明按固定摘要下载。核验脚本检查文件集合、处理器架构、客户端页面、服务清单、Ed25519 签名和 SHA-256。下载后复验请省略 `--write-checksums`。安装和升级的验证见[联调说明](../tests/README.md)。

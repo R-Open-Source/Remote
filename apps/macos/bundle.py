@@ -39,7 +39,8 @@ def build(bundle, library, check_ui):
         run("plutil", "-insert", "CFBundleIconFile", "-string", "Remote.icns", plist)
 
     frameworks = "Foundation AppKit WebKit Security SystemConfiguration CoreFoundation ScreenCaptureKit CoreGraphics CoreVideo CoreMedia CoreImage ImageIO"
-    run("xcrun", "swiftc", "-parse-as-library", "-O", "-target", "arm64-apple-macosx13.0",
+    run("xcrun", "swiftc", "-parse-as-library", "-O",
+        "-file-prefix-map", str(Path.cwd()) + "=/build", "-target", "arm64-apple-macosx13.0",
         "-import-objc-header", "core/remote.h", "apps/macos/Remote.swift", library,
         *(arg for name in frameworks.split() for arg in ("-framework", name)),
         "-o", executable)
