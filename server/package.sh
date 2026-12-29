@@ -87,9 +87,14 @@ PY
 fi
 
 if [ -z "$pack" ]; then
-    cargo build --manifest-path "$root/../Reign/Cargo.toml" --locked --release \
+    sdk=$(cargo metadata --locked --manifest-path "$root/Cargo.toml" --format-version 1 | python3 -c '
+import json, pathlib, sys
+sdk, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "reign-service")
+print(pathlib.Path(sdk["manifest_path"]).parents[2])')
+    cargo build --manifest-path "$sdk/Cargo.toml" --locked --release \
         --target-dir "$target_dir" --target "$host" -p reign-package --bin reign-pack
     pack="$target_dir/$host/release/reign-pack"
 fi
+"$pack" check --dir "$root/server"
 mkdir -p "$out"
 "$pack" pack --key "$key" --dir "$root/server" --binary "$binary" --target "$platform" --out "$file"

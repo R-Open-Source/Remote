@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use reign_client::route;
 use route::{
     Admission, Call, CallLimits, CancellationToken, ClientConfig, Closed, Code, Codec,
-    ConnectError, Credentials, Host, Mode, Open, Peer, Principal, Protection, Role, Server,
+    ConnectError, Credentials, Host, Mode, Open, Paths, Peer, Principal, Protection, Role, Server,
     ServerConfig, SessionInfo, Stream, Transport,
 };
 use std::{
@@ -44,7 +44,37 @@ fn path(t: Transport) -> &'static str {
 }
 
 impl Device {
+    // A legacy listener needs the same ephemeral port for TCP and UDP.
+    // The TCP allocation can collide with a UDP socket. Retry local binding
+    // only, without changing the transport, credentials or peer checks.
+    async fn bind_peer(
+        &self,
+        mut addr: SocketAddr,
+        paths: Paths,
+        trust: &route::RootCertStore,
+    ) -> route::ConnectResult<Server> {
+        let mut retries = if paths == Paths::PreferQuic { 2 } else { 0 };
+        loop {
+            let mut cfg = ServerConfig::new(self.identity());
+            cfg.role = Role::Peer;
+            cfg.settings.paths = paths;
+            cfg.client_trust = Some(trust.clone());
+            cfg.settings.connect_timeout = Duration::from_secs(3);
+            match Server::bind(addr, cfg).await {
+                Err(ConnectError::Configuration) if retries > 0 => {
+                    addr.set_port(0);
+                    retries -= 1;
+                }
+                result => return result,
+            }
+        }
+    }
+
     pub async fn listen(&self, peer: &[u8]) -> Result<Listener> {
+        self.listen_on(peer, Paths::PreferQuic).await
+    }
+
+    pub async fn listen_on(&self, peer: &[u8], paths: Paths) -> Result<Listener> {
         let trust = self.trust(peer)?;
         let ips = addresses::local_ips();
         let mut servers = Vec::new();
@@ -57,11 +87,10 @@ impl Device {
             if !ips.iter().any(family) {
                 continue;
             }
-            let mut cfg = ServerConfig::new(self.identity());
-            cfg.role = Role::Peer;
-            cfg.client_trust = Some(trust.clone());
-            cfg.settings.connect_timeout = Duration::from_secs(3);
-            let server = match Server::bind(SocketAddr::new(bind_ip, 0), cfg).await {
+            let server = match self
+                .bind_peer(SocketAddr::new(bind_ip, 0), paths, &trust)
+                .await
+            {
                 Ok(server) => server,
                 Err(ConnectError::Network | ConnectError::Timeout) => continue,
                 Err(e) => return Err(e.into()),
@@ -86,14 +115,59 @@ impl Device {
     /// Only a network failure or timeout yields None. In particular, a
     /// certificate, authentication or protocol failure cannot enable Relay.
     pub async fn dial(&self, peer: &[u8], addresses: Vec<SocketAddr>) -> Result<Option<Channel>> {
-        check_candidates(&addresses)?;
-        self.dial_validated(peer, addresses).await
+        self.dial_on(peer, addresses, Paths::PreferQuic).await
     }
 
+    pub async fn dial_on(
+        &self,
+        peer: &[u8],
+        addresses: Vec<SocketAddr>,
+        paths: Paths,
+    ) -> Result<Option<Channel>> {
+        check_candidates(&addresses)?;
+        self.connect_candidates(peer, addresses, paths).await
+    }
+
+    #[cfg(test)]
     async fn dial_validated(
         &self,
         peer: &[u8],
         addresses: Vec<SocketAddr>,
+    ) -> Result<Option<Channel>> {
+        self.connect_candidates(peer, addresses, Paths::PreferQuic)
+            .await
+    }
+
+    // Only for the local datagram adapter after a successful two-sided probe.
+    pub(super) async fn local_quic(
+        &self,
+        peer: &[u8],
+        addr: SocketAddr,
+    ) -> Result<Option<Channel>> {
+        ensure!(addr.ip().is_loopback(), "非本机转发地址");
+        self.connect_candidates(peer, vec![addr], Paths::Quic).await
+    }
+
+    pub(super) async fn loopback_listener(&self, peer: &[u8]) -> Result<Listener> {
+        let server = self
+            .bind_peer(
+                (Ipv4Addr::LOCALHOST, 0).into(),
+                Paths::Quic,
+                &self.trust(peer)?,
+            )
+            .await?;
+        Ok(Listener {
+            candidates: vec![server.local_addr()],
+            servers: vec![server],
+            pin: Arc::from(peer),
+        })
+    }
+
+    async fn connect_candidates(
+        &self,
+        peer: &[u8],
+        addresses: Vec<SocketAddr>,
+        paths: Paths,
     ) -> Result<Option<Channel>> {
         let trust = self.trust(peer)?;
         let pin: Arc<[u8]> = Arc::from(peer);
@@ -101,6 +175,7 @@ impl Device {
         for addr in addresses {
             let mut cfg = ClientConfig::new(addr, PEER_NAME, trust.clone());
             cfg.role = Role::Peer;
+            cfg.settings.paths = paths;
             cfg.settings.quic_wait = Duration::from_millis(1200);
             cfg.settings.connect_timeout = Duration::from_millis(1600);
             cfg.identity = Some(self.identity());
@@ -342,11 +417,12 @@ mod tests {
     use route::Paths;
 
     async fn local_listener(host: &Device, peer: &[u8], paths: Paths) -> Listener {
-        let mut cfg = ServerConfig::new(host.identity());
-        cfg.settings.paths = paths;
-        cfg.role = Role::Peer;
-        cfg.client_trust = Some(host.trust(peer).unwrap());
-        let server = Server::bind("127.0.0.1:0".parse().unwrap(), cfg)
+        let server = host
+            .bind_peer(
+                "127.0.0.1:0".parse().unwrap(),
+                paths,
+                &host.trust(peer).unwrap(),
+            )
             .await
             .unwrap();
         Listener {
@@ -354,6 +430,26 @@ mod tests {
             servers: vec![server],
             pin: peer.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn legacy_listener_recovers_from_udp_port_collision() {
+        let host = Device::new().unwrap();
+        let peer = Device::new().unwrap();
+        let trust = host.trust(&peer.certificate()).unwrap();
+        let occupied = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = occupied.local_addr().unwrap();
+        assert!(matches!(
+            host.bind_peer(addr, Paths::Quic, &trust).await,
+            Err(ConnectError::Configuration)
+        ));
+        let listener = host
+            .bind_peer(addr, Paths::PreferQuic, &trust)
+            .await
+            .unwrap();
+        assert_ne!(listener.local_addr(), addr);
     }
 
     #[tokio::test]

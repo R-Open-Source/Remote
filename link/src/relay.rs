@@ -10,7 +10,7 @@ use rustls::{
 };
 use std::{sync::Arc, time::Duration};
 use tokio::{
-    io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream},
+    io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream},
     time::timeout,
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
@@ -25,7 +25,7 @@ impl Device {
         let (wire, socket) = io::duplex(64 * 1024);
         let mut pump = Box::pin(forward(stream, wire));
         let tls = tokio::select! {
-            result = timeout(Duration::from_secs(8), self.handshake(peer, host, socket)) => result??,
+            result = timeout(Duration::from_secs(8), self.handshake(peer, host, socket, ALPN)) => result??,
             _ = &mut pump => anyhow::bail!("中继在验证对端时断开"),
         };
         let (mut channel, io) = pipe("Relay");
@@ -38,12 +38,24 @@ impl Device {
         Ok(channel)
     }
 
-    async fn handshake(
+    /// Encrypt address exchange with the already verified session pins. Keep
+    /// this ALPN separate from media so the two streams are not interchangeable.
+    pub async fn private_signals<T: AsyncRead + AsyncWrite + Unpin>(
         &self,
         peer: &[u8],
         host: bool,
-        socket: DuplexStream,
-    ) -> Result<TlsStream<DuplexStream>> {
+        socket: T,
+    ) -> Result<impl AsyncRead + AsyncWrite + Unpin + use<T>> {
+        self.handshake(peer, host, socket, b"remote-paths/2").await
+    }
+
+    async fn handshake<T: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        peer: &[u8],
+        host: bool,
+        socket: T,
+        alpn: &[u8],
+    ) -> Result<TlsStream<T>> {
         let id = self.identity();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(self.peer_certificate(peer)?)?;
@@ -61,7 +73,7 @@ impl Device {
                 .with_single_cert(id.chain, id.key)?;
             cfg.send_tls13_tickets = 0;
             cfg.max_early_data_size = 0;
-            cfg.alpn_protocols = vec![ALPN.to_vec()];
+            cfg.alpn_protocols = vec![alpn.to_vec()];
             TlsAcceptor::from(Arc::new(cfg))
                 .accept(socket)
                 .await?
@@ -73,7 +85,7 @@ impl Device {
                 .with_client_auth_cert(id.chain, id.key)?;
             cfg.resumption = rustls::client::Resumption::disabled();
             cfg.enable_early_data = false;
-            cfg.alpn_protocols = vec![ALPN.to_vec()];
+            cfg.alpn_protocols = vec![alpn.to_vec()];
             TlsConnector::from(Arc::new(cfg))
                 .connect(PEER_NAME.try_into()?, socket)
                 .await?
@@ -81,7 +93,7 @@ impl Device {
         };
         let (_, state) = tls.get_ref();
         ensure!(
-            state.alpn_protocol() == Some(ALPN)
+            state.alpn_protocol() == Some(alpn)
                 && state
                     .peer_certificates()
                     .and_then(|c| c.first())

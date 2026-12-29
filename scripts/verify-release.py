@@ -17,6 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+APPLE_VERSION = VERSION.split("-", 1)[0]
 PLATFORMS = ("macos-arm64", "linux-amd64", "linux-arm64")
 UI = {n: (ROOT / "ui" / n).read_bytes() for n in ("index.html", "app.js", "styles.css")}
 
@@ -117,14 +118,14 @@ def check_app(path, kind):
         else:
             root = "Remote.app/" + ("Contents/" if kind == "macos" else "")
             info = plistlib.loads(z.read(root + "Info.plist"))
-            check(info["CFBundleShortVersionString"] == VERSION, "Apple version mismatch")
+            check(info["CFBundleShortVersionString"] == APPLE_VERSION, "Apple version mismatch")
             exe = root + ("MacOS/" if kind == "macos" else "") + "Remote"
             check_apple(z.read(exe))
             check(z.getinfo(exe).external_attr >> 16 & 0o111, "Lost executable bit")
             if kind == "ios":
                 check_apple(z.read(root + "PlugIns/Broadcast.appex/Broadcast"))
                 ext = plistlib.loads(z.read(root + "PlugIns/Broadcast.appex/Info.plist"))
-                check(ext["CFBundleShortVersionString"] == VERSION and
+                check(ext["CFBundleShortVersionString"] == APPLE_VERSION and
                       ext["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".broadcast",
                       "Mismatched iOS extension")
             assets = root + ("Resources/ui/" if kind == "macos" else "ui/")

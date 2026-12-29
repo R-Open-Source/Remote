@@ -6,30 +6,32 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 
 ![Remote 桌面端登录界面](docs/screenshots/desktop.png)
 
-## 0.1.1 预发布版
+## 0.2.0-pre.1 预发布版
 
 | 设备 | 作为主控端 | 作为被控端 | 客户端 |
 | --- | --- | --- | --- |
-| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [下载并解压 Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
-| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [解压后运行 Remote.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
-| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
-| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
+| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [下载并解压 Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
+| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [解压后运行 Remote.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
+| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
+| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
 
 iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。预发布 ZIP 是未签名设备构建，不能直接安装。iOS 17–26 使用 ReplayKit 广播扩展。源码另有 iOS 27 的 ScreenCaptureKit 分支，需使用 iOS 27 SDK 和 Swift 6.4 或更新版本重新构建。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
-## 先在 Reign 安装一次
+## 在 Reign 后台安装或更新
 
-1. 使用带服务中心、Route 网关和原生服务 SDK 的 [Reign](https://github.com/R-Open-Source/Reign)。服务包最低版本要求是 **0.2.0**，构建使用 **0.3.0-pre.1** 的 SDK。旧版 0.1.0 只支持 Wasm，无法安装本服务。默认私有部署只对外提供 Route 服务，两台设备都需要能访问 Reign 的 Route 入口。
-2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-macos-arm64.reign)。
-3. 核对 Remote、版本与权限，批准安装。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
+1. 先安装或升级到 [Reign v0.4.0-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.4.0-pre.1) 或兼容新版。Remote 客户端和服务端固定使用该标签的两个 SDK，服务包遵循[统一接入规范 v2](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/integration.md)。默认私有部署只对外提供 Route 服务，两台设备都需要能访问 Reign 的 Route 入口。
+2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-macos-arm64.reign)。
+3. 核对 Remote、版本与权限，批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
 
-Remote 0.1.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
+从 Remote 0.1.1 更新时可以沿用原发布者公钥和 OAuth 授权。Reign 会在迁移前创建备份。请在无人共享时更新，重启或切换实例会结束现有会话。配置、日志、审计、备份和恢复见[服务管理](server/README.md)。
+
+Remote 0.2.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
 
 ## 登录与授权
 
-**连通 Reign 后，两端还要分别完成 OAuth 授权。** 在私有部署中，先按 [Reign 入口说明](https://github.com/R-Open-Source/Reign/blob/main/docs/deployment.md)为每台设备准备独立的 `reign-portal`，再在 Remote 输入该设备的回环地址，默认是 `http://localhost:8780`。这个地址指向当前设备。Remote 通过已验证的入口取得 Route 地址，不读取 `.portal` 密钥文件。若服务器提供独立可达的 HTTPS 账号入口，可直接填写该账号根地址。
+**连通 Reign 后，两端还要分别完成 OAuth 授权。** 在私有部署中，先按 [Reign 入口说明](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/deployment.md)为每台设备准备独立的 `reign-portal`，再在 Remote 输入该设备的回环地址，默认是 `http://localhost:8780`。这个地址指向当前设备。Remote 通过已验证的入口取得 Route 地址，不读取 `.portal` 密钥文件。若服务器提供独立可达的 HTTPS 账号入口，可直接填写该账号根地址。
 
-手机端也需要可到达的 OAuth 入口。Remote 移动包没有捆绑 `reign-portal`，不能直接把服务器的 Route 端口当作登录地址。本次 Android 模拟器联调用隔离的端口映射连到测试入口。
+手机端也需要可到达的 OAuth 入口。Remote 移动包没有捆绑 `reign-portal`，不能直接把服务器的 Route 端口当作登录地址。
 
 登录页在系统浏览器打开。已有 Reign 浏览器登录状态时，可能只需点「允许访问」。Remote 会申请 `profile`、`offline_access` 和 `remote:connect`，分别用于核对账号、刷新授权、配对和中继。即使只有观看权限也必须登录。共享码、设备核对和主机授权仍需逐次完成。
 
@@ -50,8 +52,10 @@ Remote 0.1.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBA
 ## 连接如何选择
 
 - Reign 负责账号授权和个人空间。授权使用系统浏览器与 OAuth PKCE，后续配对、画面、输入和中继都使用 **Route/1**。客户端不接收账号密码。
-- 双方为每次会话创建临时证书，先交换摘要，再核对证书指纹。主控端并行尝试被控端网卡地址，首选 QUIC，UDP 受限时再试 TCP + TLS。支持局域网、VPN 和双方可路由的公网地址，当前没有 STUN 打洞。两端都在 NAT 后面且地址不可达时通常走中继。
-- 直连不可达或会话中途失去直连时，双方在原 Reign 会话中协商切至 Relay。中继只转发内层双向 TLS 密文。证书、协议或授权错误会结束会话。切换期间丢弃旧输入，保留同一移动端采集许可，恢复时发送当前画面。
+- 双方先核对临时证书指纹。服务和两端都升级后，候选地址与探测凭据经 Reign 转交，采用端到端双向 TLS 加密。任一端使用旧版时沿用原有协商，候选地址对服务可见。
+- **优先 P2P**。两端同时尝试正向和反向 QUIC，通过局域网、VPN 或可路由的 IPv4、IPv6 地址连接。未连通时从相同 UDP 端口双向探测，成功后保留映射运行 Route QUIC。UDP 不可用时再试 TCP + TLS 直连。
+- **默认不访问外部 STUN**。两端都在 IPv4 NAT 后时，可在 Reign 后台为 Remote 配置自建的 `stun_server`，如 `stun.example.net:3478`。探测服务可见源 IP 和端口，客户端会在确认前提示。未配置时仍会尝试可达地址和双向 UDP 探测。公网映射未知或网络按目的地址改变端口时，直连可能失败。
+- 直连不可达或会话中途失去直连时，若管理员允许，双方在原 Reign 会话中协商切至 Relay。中继只转发内层双向 TLS 密文。证书、协议或授权错误会结束会话。切换期间丢弃旧输入，保留同一移动端采集许可，恢复时发送当前画面。
 - 直连建立后仍保留 Reign 授权和心跳。撤销、失去信令或超时会停止共享。每次会话最长一小时，活动连接使用原授权续期。旧版 iOS 广播扩展只获得短期令牌，剩余有效时间可能短于 15 分钟。
 - 当前使用 JPEG 屏幕帧，桌面采集主屏、长边最多 1600 像素。仅传画面和控制消息，不传音频，不同步剪贴板。适合桌面协助和终端操作。
 
@@ -67,7 +71,7 @@ cargo test --locked --workspace
 ./apps/android/build.sh
 ```
 
-[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证 P2P、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
+[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证双向 P2P、双 NAT 下的 UDP 打洞和丢包、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
 
 ## 许可
 

@@ -4,8 +4,10 @@
 
 mod addresses;
 mod direct;
+mod punch;
 mod relay;
 pub use direct::Listener;
+pub use punch::{Offer, Punch, Punched};
 use reign_client::route;
 
 use anyhow::{Result, ensure};
@@ -74,6 +76,7 @@ pub struct Channel {
     connection: Option<route::Connection>,
     disallow_relay: Option<route::CancellationToken>,
     driver: Option<AbortOnDropHandle<()>>,
+    udp: Option<AbortOnDropHandle<()>>,
 }
 
 impl Channel {
@@ -103,6 +106,7 @@ fn pipe(path: &str) -> (Channel, Io) {
             connection: None,
             disallow_relay: None,
             driver: None,
+            udp: None,
         },
         Io { outgoing, incoming },
     )

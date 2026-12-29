@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要额外准备 [Reign 0.3.0-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530)、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
+需要额外准备 [Reign 0.4.0-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1)、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -14,7 +14,7 @@ python3 -B tests/reign.py --with-bridge --portal
 
 只测签名安装、账号授权和服务准入时，可省去两条 `remote-core` 的编译命令并运行 `python3 -B tests/reign.py --service-only`。添加 `--with-bridge` 需要调试版原生动态库。
 
-测试在临时目录生成发布密钥、服务包、Reign 数据库和两个本地测试账号。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 输出一次「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
+测试在临时目录生成发布密钥、服务包、Reign 数据库和本地测试账号。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 在每次安装前输出「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
 
 - 安装后检查受管服务的双向 TLS 注册及健康状态，分别完成桌面端和移动端的 OAuth PKCE 授权，验证同一账号共享个人空间，另一账号不能指定该空间。缺少权限、降低中继保护级别、错误的信令格式和无效配对码均须失败。
 - `--with-bridge` 通过原生 C 接口发起 OAuth，依次验证未登录、拒绝授权、错误回调 state、正确授权、有效共享码在无授权或其他账号下无法加入、结束后免重复登录、退出后无法再加入。
@@ -22,19 +22,34 @@ python3 -B tests/reign.py --with-bridge --portal
 - 完整测试在同一主机运行两个 Rust 客户端，使用合成画面和输入。首轮要求实际建立 Route 点对点通道，主机需要至少一个可用的非回环网络接口。第二轮模拟直连不可用，要求建立经过 Reign 的加密 Relay。第三轮在直连期间模拟丢失数据通道，验证同一会话退到中继、静止画面恢复并接受新输入。第四轮使用桌面端和移动端的授权，核对只读中继不会传递控制输入，并保持在线超过初始的 12 秒授权租约。
 - 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
 
+- 新版的常规测试还会限制可用路径，分别验证仅被控端能拨出、仅 TCP 可用以及对端使用旧版协商时的连接。
+- `--nat` 需要非回环 IPv4 接口和 macOS 的 `ifconfig` 或 Linux 的 `ip`。本机模拟两个会改写端口的 NAT，只有两边都向对方发包后才允许回包。测试分别验证正常打洞、单向丢掉前四包后继续打洞，以及禁止这些 UDP 探测且普通直连不可用时回退到中继。对每轮成功打洞，检查画面数据确实经过映射端口并能在断线后切到中继。测试不访问公网 STUN，不更改系统路由或防火墙。
+- `--managed` 通过临时管理员页面测试配置范围、错误配置回退、关闭中继、按账号计数、服务重启、备份恢复、撤销授权、日志与审计关联，并检查敏感值没有写入日志。故意提交错误配置时会看到服务就绪失败的提示。配合 0.1.1 样本时，还会从迁移前的 v1 快照恢复。
+
 这些测试覆盖传输和授权。屏幕采集、输入权限、跨网络可达性和 Rift 窗口行为需要各平台另行验证。
+
+## 验证发行包
 
 要验证已经下载到本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
 
 测试升级时，可以在上述命令后追加 `--upgrade-from /path/to/previous-release`。两个目录都要包含各自的包和同一发布者的 `publisher.pub`。脚本先安装旧版本、签发授权，再升级并检查新服务代次和原有授权，最后按同样的流程检查连接与撤销。不要指定不受信任的目录。
 
+以下命令从本地可信的发布包目录测试升级和恢复，旧目录包含 0.1.1 对应平台的包及原公钥。
+
+```sh
+python3 -B tests/reign.py --portal --with-bridge --nat --managed \
+  --upgrade-from /path/to/previous-release --package-dir dist
+```
+
+签名前可用 `--previous-sample /path/to/remote-server-0.1.1-linux-amd64.reign` 替换两个目录参数，并按测试机替换架构。脚本会先匹配已知 SHA-256，再用同一临时密钥封装旧样本和新程序。GitHub Actions 的 `linux-published` 则直接验证两个架构的原始预发布签名包。
+
 ## 0.1.1 预发布验收
 
-- 在原生 macOS ARM64 的临时 Reign 0.2.0 和 0.3.0-pre.1 上安装 0.1.0 后升级到本次签名包，原有授权继续有效。另在 0.3.0-pre.1 上验证全新安装。均已通过配对和传输测试。
+- 在原生 macOS ARM64 的临时 Reign 0.2.0 和 0.3.0-pre.1 上安装 0.1.0 后升级到 0.1.1 签名包，原有授权继续有效。另在 0.3.0-pre.1 上验证全新安装。均已通过配对和传输测试。
 - 在 GitHub 的 Linux AMD64 和 ARM64 运行器中，用一次性测试密钥打包静态程序，实际安装到临时 Reign 0.3.0-pre.1。两端分别通过 OAuth、账号隔离、P2P、Relay、切换、只读与撤销检查。核对三个服务包的正式发布者签名和内部清单，并逐字节比较了两个 Linux 包内的服务程序与对应的联调程序。
 - Windows x64 解压启动后，用 WebView2 校验页面与 Rust 核心的首次通信。Mac 客户端从预发布 ZIP 解压后也完成了相同的离线启动检查。
 
-## Android 与 macOS 联调记录
+## 0.1.1 Android 与 macOS 联调记录
 
 在隔离的 Android 15 ARM64 模拟器上从 0.1.0 覆盖安装 0.1.1，并以最后打包的 APK 复测。使用临时 Reign 0.2.0 和 0.3.0-pre.1、实际签名包和测试账号，通过 ADB 仅将模拟器的本机入口和 Route 测试端口映射到 Mac。Mac 端使用联调程序调用发布版 Rust 核心。测试未读取个人设备或个人账号。
 

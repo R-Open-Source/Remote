@@ -525,6 +525,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -544,6 +556,12 @@ checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "zlib-rs",
 ]
+
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
@@ -659,6 +677,18 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown",
+]
 
 [[package]]
 name = "heck"
@@ -1002,6 +1032,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "sqlite-wasm-rs",
+ "vcpkg",
 ]
 
 [[package]]
@@ -1579,8 +1621,8 @@ dependencies = [
 
 [[package]]
 name = "reign-client"
-version = "0.3.0-pre.1"
-source = "git+https://github.com/R-Open-Source/Reign.git?rev=a757a33277bc4586e0801a2aaf792eff5ffc5530#a757a33277bc4586e0801a2aaf792eff5ffc5530"
+version = "0.4.0-pre.1"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.4.0-pre.1#a04358f98f45b42990fb53fb6f73ba731a277430"
 dependencies = [
  "anyhow",
  "axum",
@@ -1599,21 +1641,23 @@ dependencies = [
 
 [[package]]
 name = "reign-service"
-version = "0.3.0-pre.1"
-source = "git+https://github.com/R-Open-Source/Reign.git?rev=a757a33277bc4586e0801a2aaf792eff5ffc5530#a757a33277bc4586e0801a2aaf792eff5ffc5530"
+version = "0.4.0-pre.1"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.4.0-pre.1#a04358f98f45b42990fb53fb6f73ba731a277430"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "route-sdk",
+ "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "zeroize",
 ]
 
 [[package]]
 name = "remote-core"
-version = "0.1.1"
+version = "0.2.0-pre.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1627,11 +1671,12 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
 name = "remote-link"
-version = "0.1.1"
+version = "0.2.0-pre.1"
 dependencies = [
  "anyhow",
  "netdev",
@@ -1640,6 +1685,7 @@ dependencies = [
  "rcgen",
  "reign-client",
  "rustls",
+ "serde",
  "time",
  "tokio",
  "tokio-rustls",
@@ -1648,7 +1694,7 @@ dependencies = [
 
 [[package]]
 name = "remote-platform"
-version = "0.1.1"
+version = "0.2.0-pre.1"
 dependencies = [
  "anyhow",
  "cc",
@@ -1660,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "remote-rift"
-version = "0.1.1"
+version = "0.2.0-pre.1"
 dependencies = [
  "anyhow",
  "directories",
@@ -1674,12 +1720,13 @@ dependencies = [
 
 [[package]]
 name = "remote-server"
-version = "0.1.1"
+version = "0.2.0-pre.1"
 dependencies = [
  "anyhow",
  "reign-service",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "toml",
 ]
@@ -1739,7 +1786,7 @@ dependencies = [
 [[package]]
 name = "route-sdk"
 version = "1.0.0-pre.2"
-source = "git+https://github.com/R-Open-Source/Reign.git?rev=a757a33277bc4586e0801a2aaf792eff5ffc5530#a757a33277bc4586e0801a2aaf792eff5ffc5530"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.4.0-pre.1#a04358f98f45b42990fb53fb6f73ba731a277430"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1753,6 +1800,29 @@ dependencies = [
  "tokio-util",
  "ureq",
  "zeroize",
+]
+
+[[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.44.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
 ]
 
 [[package]]
@@ -1955,6 +2025,16 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -2378,6 +2458,12 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

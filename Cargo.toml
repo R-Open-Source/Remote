@@ -3,15 +3,15 @@ members = ["core", "link", "server", "rift", "platform"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0-pre.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/R-Open-Source/Remote"
 publish = false
 
 [workspace.dependencies]
-reign-client = { git = "https://github.com/R-Open-Source/Reign.git", rev = "a757a33277bc4586e0801a2aaf792eff5ffc5530" }
-reign-service = { git = "https://github.com/R-Open-Source/Reign.git", rev = "a757a33277bc4586e0801a2aaf792eff5ffc5530" }
+reign-client = { git = "https://github.com/R-Open-Source/Reign.git", tag = "v0.4.0-pre.1" }
+reign-service = { git = "https://github.com/R-Open-Source/Reign.git", tag = "v0.4.0-pre.1" }
 
 [profile.release]
 strip = true

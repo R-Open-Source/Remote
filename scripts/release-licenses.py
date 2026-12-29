@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "target/release-work/third-party"
 # These packages omit the complete license from their published crate or AAR.
 EXTRA = {
+    "Spxg/sqlite-wasm-rs/3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE": "e1c1975c3474cce31722836f101a40ffaf1cc784e4d2f38ce3e77b9712934e78",
     "JetBrains/kotlin/v2.1.20/license/LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "JetBrains/kotlin/v2.1.20/license/NOTICE.txt": "0b09a83d3ef7795c7dec65e815866597c066c53898f2852a76599b8f5552941a",
     "java-native-access/jna/5.17.0/LICENSE": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1",

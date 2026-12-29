@@ -1,6 +1,7 @@
 //! Reign remains the authority for the whole session, even after direct
 //! connectivity has been established. Dropping the control flow drops media.
-use crate::Session;
+mod paths;
+use crate::{Connectivity, Session};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reign_client::route;
@@ -20,7 +21,13 @@ use tokio::{
 enum Signal {
     Waiting,
     Paired,
-    Pong,
+    Pong {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paths: Option<paths::Policy>,
+    },
+    Sealed {
+        data: String,
+    },
     Commit {
         digest: String,
     },
@@ -78,10 +85,35 @@ struct Pair {
     me: Device,
     peer: Vec<u8>,
     host: bool,
+    policy: Option<paths::Policy>,
 }
 
 impl Session {
     pub async fn run(&mut self, conn: &Connection, host: bool, code: String) -> Result<()> {
+        let list = Open::new(
+            "core",
+            1,
+            "services.list",
+            Mode::Unary,
+            Codec::Json,
+            Protection::Transport,
+            5000,
+        );
+        let available: serde_json::Value = serde_json::from_slice(&conn.unary(list, "{}").await?)?;
+        ensure!(
+            available["services"]
+                .as_array()
+                .is_some_and(
+                    |services| services.iter().any(|s| s["service_id"] == "remote"
+                        && s["api_major"] == 1
+                        && s["status"] == "ready"
+                        && s["operations"]
+                            .as_array()
+                            .is_some_and(|ops| ops.iter().any(|o| o == "session.attach")
+                                && ops.iter().any(|o| o == "relay.attach")))
+                ),
+            "请检查 Reign 服务中心的 Remote 服务和当前授权"
+        );
         let open = Open::new(
             "remote",
             1,
@@ -106,6 +138,11 @@ impl Session {
                 &json!({"role":self.state["role"],"code":code}),
             )?)
             .await?;
+        // Old services treat this as a normal heartbeat. A v2 service offers
+        // sealed negotiation only when both participants opted in.
+        if self.network != Connectivity::Legacy {
+            stream.send(r#"{"type":"ping","paths":2}"#).await?;
+        }
         let (out_tx, mut out_rx) = mpsc::channel(8);
         let (in_tx, in_rx) = mpsc::channel(8);
         let mut signal = Signalling {
@@ -132,7 +169,7 @@ impl Session {
                             _ => anyhow::anyhow!("Reign 连接已断开或对方已结束共享")
                         })?.context("会话已结束")?;
                         match serde_json::from_slice(&raw).context("无法识别的信令")? {
-                            Signal::Pong => deadline = Instant::now() + Duration::from_secs(10),
+                            Signal::Pong{paths:None} => deadline = Instant::now() + Duration::from_secs(10),
                             event => in_tx.try_send(event).map_err(|_| anyhow::anyhow!("异常的信令频率"))?,
                         }
                     }
@@ -159,11 +196,12 @@ impl Session {
                 .await
                 .context("核对超时，已取消本次共享")??;
             let direct = timeout(
-                Duration::from_secs(12),
-                pair.direct(&mut signal, self.no_candidates),
+                Duration::from_secs(24),
+                pair.negotiate(&mut signal, self.network),
             )
             .await
             .context("直连协商超时")??;
+            let relay_allowed = pair.policy.as_ref().is_none_or(|p| p.relay);
             if let Some(mut direct) = direct {
                 let mut switching = false;
                 let disconnected = tokio::select! {
@@ -187,6 +225,7 @@ impl Session {
                 if !disconnected {
                     return Ok(());
                 }
+                ensure!(relay_allowed, "直连中断，管理员已关闭中继");
                 // Never queue actions through a handover. Both endpoints must
                 // still be online in the original, authorized Reign room.
                 self.ui
@@ -205,6 +244,7 @@ impl Session {
                 // completes. Otherwise a local close can race the peer's switch.
                 drop(direct);
             } else {
+                ensure!(relay_allowed, "无法直连，管理员已关闭中继");
                 self.ui
                     .state(&self.state, "connecting", "无法直连，正在建立加密中继");
             }
@@ -262,7 +302,15 @@ impl Session {
             bail!("无法建立设备身份")
         };
         signal.send(hello).await?;
-        let other = signal.recv().await?;
+        let (policy, other) = match signal.recv().await? {
+            Signal::Pong {
+                paths: Some(policy),
+            } if self.network != Connectivity::Legacy => {
+                ensure!(policy.stun.len() <= 260, "无效的 UDP 地址服务配置");
+                (Some(policy), signal.recv().await?)
+            }
+            other => (None, other),
+        };
         ensure!(digest == commitment(&other), "对端身份发生变化，已取消");
         let Signal::Hello {
             version: 1,
@@ -297,6 +345,11 @@ impl Session {
         } else {
             peer_platform != "iOS"
         };
+        self.state["stun"] = policy
+            .as_ref()
+            .map(|p| p.stun.as_str())
+            .unwrap_or_default()
+            .into();
         self.state["peer"] = peer_platform.into();
         self.state["fingerprint"] = fp.into();
         self.state["control"] = capable.into();
@@ -316,7 +369,12 @@ impl Session {
         );
         self.ui
             .state(&self.state, "connecting", "正在尝试 P2P 直连");
-        Ok(Pair { me, peer, host })
+        Ok(Pair {
+            me,
+            peer,
+            host,
+            policy,
+        })
     }
 }
 

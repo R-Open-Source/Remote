@@ -64,7 +64,12 @@ async function run(browser, platform, width, height) {
   await state("waiting", { role: "host", code: "01234567" });
   assert.equal(await page.textContent("#inviteCode"), "0123 4567");
   const verify = { role: "host", peer: "macOS", control: true, rift: true, fingerprint: "149F 00FA DF19" };
+  await state("verify", { ...verify, stun: "stun.example.net:3478" });
+  assert(await page.isVisible("#stunInfo"));
+  assert.match(await page.textContent("#stunInfo"), /stun\.example\.net:3478.*IP 和端口/);
   await state("verify", verify);
+  assert(!(await page.isVisible("#stunInfo")));
+  assert.equal(await page.textContent("#stunInfo"), "");
   assert(!(await page.isChecked("#control")));
   assert(await page.isDisabled("#rift"));
   if (platform !== "iOS") {

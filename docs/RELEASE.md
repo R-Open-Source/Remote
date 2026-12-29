@@ -1,23 +1,33 @@
-# Remote 0.1.1 · 预发布版
+# Remote 0.2.0-pre.1 · 预发布版
 
-这是 Remote 首个公开预发布版。两台设备分别用系统浏览器登录同一个 Reign 账号，输入一次性共享码，核对指纹，再由被控端决定允许的操作。
+这版加入了**双向 QUIC 直连、UDP 打洞和加密的地址协商**。服务端升级到 [Reign v0.4.0-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.4.0-pre.1) 的[统一接入规范 v2](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/integration.md)。建议先更新 Reign，再更新 Remote 服务包和两端客户端。
 
-## 连接与控制
+## 下载
 
-- 优先通过 Route 直连，先试 QUIC，再试 TCP + TLS。不可达时使用端到端加密中继。直连中断后可切换至中继，切换时丢弃排队输入。
-- macOS 和 Windows 提供主屏共享、键鼠及文本操作。Android 支持系统录屏、经授权的单指手势、文字操作及系统导航。iOS 可以发起控制，被控时只能共享画面。
-- 目标电脑已安装 Rift 且允许打开终端时，可从控制栏直接请求打开该机的本机终端。正在运行的 Mac 版 Rift 需要本机终端控制读写权限才能直接创建标签。
+| 运行平台 | 预发布附件 | 安装说明 |
+| --- | --- | --- |
+| Linux amd64 | [签名服务包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-amd64.reign) | 在 Reign 服务中心导入 |
+| Linux arm64 | [签名服务包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-arm64.reign) | 在 Reign 服务中心导入 |
+| macOS arm64 | [签名服务包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-macos-arm64.reign) | 仅用于原生 macOS 的 Reign |
+| macOS 13+ Apple Silicon | [Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-macOS-arm64.zip) | 解压后启动，本地签名，未经公证 |
+| Windows x64 | [Remote.exe 及依赖](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Windows-x64.zip) | 解压后启动，需 WebView2 |
+| Android 11+ ARM64 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Android-arm64.apk) | 共享屏幕需要系统授权，控制另需辅助功能 |
+| iPhone / iPad | [未签名应用和广播扩展](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-iOS-arm64-unsigned.zip) | [真机安装需开发者签名和 App Group](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/apps/ios/README.md)，被控时只允许观看 |
 
-## 安装前请注意
+## 管理员更新
 
-需要支持受管服务的 [Reign](https://github.com/R-Open-Source/Reign)，最低版本为 0.2.0。按 Reign 所在系统选择一个 `.reign` 包，在服务中心核对发布者和权限后安装。Docker 使用 Linux 包。先通过可信渠道核对 `publisher.pub`。私有部署需要可用的本机 OAuth 入口，移动应用没有捆绑独立的 `reign-portal`。本版不提供无人值守访问、音频、跨账号配对或 STUN 打洞。
+- 最低 Reign 版本为 `0.4.0-pre.1`。按 Reign 进程架构选择一个服务包，容器使用 Linux 包。核对 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/SHA256SUMS) 及[发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/publisher.pub)，在「服务中心」导入，确认版本和权限后批准。无需单独部署 Remote 容器或开放新业务端口。
+- 原发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`，请与已有可信记录核对。从 0.1.1 更新保留原 OAuth 授权，迁移前由 Reign 备份。在「数据与配置」管理共享上限、错误次数、STUN 和中继。恢复备份或停用服务会撤销授权。
+- 服务使用 Reign 的 SQLite、日志和审计。共享码、画面、输入、会话密钥均不进业务数据库或备份。没有持久文件或磁盘缓存需求。
 
-macOS 应用使用临时签名，Windows 需要 WebView2，Android 为 ARM64 调试签名包。iOS 未签名产物需使用自己的开发团队和 App Group 签名才能安装。请先在可信设备上试用。
+## 连接方式
 
-## 发布者与依赖
+两端登录同一个 Reign 账号，输入一次性共享码，逐组核对指纹并确认。仅当目标电脑已安装 Rift 且本次已明确授权时，主控工具栏才提供打开该机终端的快捷入口。移动应用未捆绑 `reign-portal`，需要可达的 OAuth 入口。
 
-- Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。安装前请与可信记录核对。附件 SHA-256 见 `SHA256SUMS`。
-- Remote 源码按 [AGPL-3.0-only](https://github.com/R-Open-Source/Remote/blob/v0.1.1/LICENSE) 发布，附 [Route 链接例外](https://github.com/R-Open-Source/Remote/blob/v0.1.1/ROUTE-EXCEPTION)。
-- 构建使用 [Reign 0.3.0-pre.1 的 SDK 和公开绑定](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530) 及 [Route Runtime v1.0.0-pre.2](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.2)。运行库条款和第三方声明随本次预发布提供。
+双方升级后先尝试正向和反向 QUIC，再进行双向 UDP 探测，仍不通时试 TCP + TLS 直连，最后按策略切换到端到端加密的 Relay。探测和 QUIC 复用同一外部 UDP 端口。地址协商经 Reign 转交，使用独立的双向 TLS。与旧客户端互通时采用旧版协商，候选地址对服务可见。
 
-[安装说明](https://github.com/R-Open-Source/Remote/blob/v0.1.1/README.md) · [服务端](https://github.com/R-Open-Source/Remote/blob/v0.1.1/server/PACKAGING.md) · [构建与许可](https://github.com/R-Open-Source/Remote/blob/v0.1.1/docs/build.md)
+默认不访问公共 STUN。若双方都在 IPv4 NAT 后，管理员可将 `stun_server` 设为受信的自建地址，如 `stun.example.net:3478`。探测服务可见来源 IP 和端口。按目的地址改写端口或限制 UDP 的网络仍可能需要中继。客户端显示实际连接路径。
+
+[安装与使用](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/README.md) · [服务管理](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/server/README.md) · [连接协议](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/link/README.md) · [验证方法](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/tests/README.md)
+
+源码按 [AGPL-3.0-only](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/LICENSE) 发布，附 [Route 链接例外](https://github.com/R-Open-Source/Remote/blob/v0.2.0-pre.1/ROUTE-EXCEPTION)。[Route SDK v1.0.0-pre.2](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.2) 的运行库条款和第三方声明随附件提供。

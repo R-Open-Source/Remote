@@ -3,15 +3,16 @@
 use reign_service::route::{Bytes, CancellationToken, Code, Fragment, Result};
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU8, Ordering},
+    },
     time::Duration,
 };
 use tokio::{sync::mpsc, time::Instant};
 
 pub const INVITATION_TTL: Duration = Duration::from_secs(300);
 const MAX_ROOMS: usize = 12;
-const MAX_PER_SPACE: usize = 3;
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Space {
@@ -64,6 +65,14 @@ fn pipe<T>(size: usize) -> [Port<T>; 2] {
     ]
 }
 
+// Each bit can only be set by the corresponding authenticated stream. An
+// invitation never grants a data channel until both sides confirm their pins.
+#[derive(Default)]
+struct Agreement {
+    modern: AtomicU8,
+    approvals: AtomicU8,
+}
+
 struct Room {
     code: String,
     expires: Instant,
@@ -73,16 +82,26 @@ struct Room {
     relay: [Option<Port<Fragment>>; 2],
     stop: Arc<CancellationToken>,
     paired: CancellationToken,
+    agreement: Arc<Agreement>,
 }
 
 #[derive(Default)]
 struct State {
     rooms: Vec<Room>,
-    misses: HashMap<Space, (Instant, u8)>,
 }
 
-#[derive(Clone, Default)]
-pub struct Registry(Arc<Mutex<State>>);
+#[derive(Clone)]
+pub struct Registry {
+    state: Arc<Mutex<State>>,
+    per_space: usize,
+}
+
+#[cfg(test)]
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new(3)
+    }
+}
 
 pub struct Membership {
     registry: Registry,
@@ -95,7 +114,7 @@ impl Drop for Membership {
         // pairing that happens to use the same session or code.
         self.stop.cancel();
         self.registry
-            .0
+            .state
             .lock()
             .unwrap()
             .rooms
@@ -108,14 +127,40 @@ pub struct Signal {
     pub paired: CancellationToken,
     pub expires: Instant,
     pub port: Port<Bytes>,
+    agreement: Arc<Agreement>,
+    bit: u8,
+}
+
+impl Signal {
+    pub fn advertise(&self) {
+        self.agreement.modern.fetch_or(self.bit, Ordering::SeqCst);
+    }
+    pub fn negotiated(&self) -> bool {
+        self.agreement.modern.load(Ordering::SeqCst) == 3
+    }
+    pub fn approve(&self) {
+        self.agreement
+            .approvals
+            .fetch_or(self.bit, Ordering::SeqCst);
+    }
+    pub fn approved(&self) -> bool {
+        self.agreement.approvals.load(Ordering::SeqCst) == 3
+    }
 }
 
 impl Registry {
+    pub fn new(per_space: usize) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(State::default())),
+            per_space,
+        }
+    }
+
     pub fn join(&self, device: Device, join: Join) -> Result<Signal> {
         if join.code.len() != 8 || !join.code.bytes().all(|c| c.is_ascii_digit()) {
             return Err(Code::InvalidArgument);
         }
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         let now = Instant::now();
         if state.rooms.iter().any(|r| {
             r.host.session == device.session
@@ -126,6 +171,7 @@ impl Registry {
             return Err(Code::Conflict);
         }
         let same_invite = |r: &Room| r.host.space == device.space && r.code == join.code;
+        let bit = if join.role == Side::Host { 1 } else { 2 };
         let (room, port) = match join.role {
             Side::Host => {
                 if state.rooms.iter().any(same_invite) {
@@ -137,7 +183,7 @@ impl Registry {
                         .iter()
                         .filter(|r| r.host.space == device.space)
                         .count()
-                        >= MAX_PER_SPACE
+                        >= self.per_space
                 {
                     return Err(Code::Busy);
                 }
@@ -151,34 +197,17 @@ impl Registry {
                     relay: pipe(4).map(Some),
                     stop: Arc::new(CancellationToken::new()),
                     paired: CancellationToken::new(),
+                    agreement: Arc::new(Agreement::default()),
                 });
                 (state.rooms.last().unwrap(), host)
             }
             Side::Viewer => {
-                // One limit per authenticated personal space, across fresh
-                // connections. Bound failed lookup state as well as live rooms.
-                state.misses.retain(|_, (until, _)| now < *until);
-                if state
-                    .misses
-                    .get(&device.space)
-                    .is_some_and(|(_, n)| *n >= 10)
-                {
-                    return Err(Code::Busy);
-                }
                 let Some(room) = state.rooms.iter_mut().find(|r| {
                     same_invite(r)
                         && r.viewer.is_none()
                         && now < r.expires
                         && !r.stop.is_cancelled()
                 }) else {
-                    if state.misses.len() >= 4096 {
-                        return Err(Code::Busy);
-                    }
-                    state
-                        .misses
-                        .entry(device.space)
-                        .or_insert((now + Duration::from_secs(60), 0))
-                        .1 += 1;
                     return Err(Code::NotFound);
                 };
                 let port = room.viewer_port.take().ok_or(Code::Conflict)?;
@@ -193,6 +222,8 @@ impl Registry {
                 stop: room.stop.clone(),
             },
             paired: room.paired.clone(),
+            agreement: room.agreement.clone(),
+            bit,
             expires: room.expires,
             port,
         })
@@ -201,10 +232,10 @@ impl Registry {
     /// No peer addresses, room codes or token material appear on the relay.
     /// A relay OPEN can only consume the caller's own slot in an existing pair.
     pub fn relay(&self, device: &Device) -> Result<(Membership, Port<Fragment>)> {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         for room in &mut state.rooms {
             let Some(viewer) = &room.viewer else { continue };
-            if room.stop.is_cancelled() {
+            if room.stop.is_cancelled() || room.agreement.approvals.load(Ordering::SeqCst) != 3 {
                 continue;
             }
             let index = if room.host == *device {

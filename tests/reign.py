@@ -20,7 +20,9 @@ import bridge
 ROOT = Path(__file__).resolve().parents[1]
 REIGN = Path(os.environ.get("REMOTE_TEST_REIGN", ROOT.parent / "Reign")).resolve()
 BIN = REIGN / "target/debug"
-PROGRAM = Path(os.environ.get("REMOTE_TEST_SERVER", ROOT / "target/debug/remote-server")).resolve()
+PROGRAM = Path(
+    os.environ.get("REMOTE_TEST_SERVER", ROOT / "target/debug/remote-server")
+).resolve()
 PROBE = ROOT / "target/debug/examples/probe"
 CLIENT = "remote-desktop"
 SCOPE = "profile offline_access remote:connect"
@@ -37,7 +39,7 @@ from services import HOME, free_port, import_file, wait_for
 e2e.ROUTE = str(BIN / "examples/route-check")
 
 
-def bundle(tmp, packaged):
+def bundle(tmp, packaged, previous_sample=None):
     system = {"Darwin": "macos", "Linux": "linux"}[platform.system()]
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64"}[platform.machine()]
     if packaged:
@@ -70,6 +72,10 @@ def bundle(tmp, packaged):
         timeout=90,
         stdout=subprocess.DEVNULL,
     )
+    if previous_sample:
+        import managed
+
+        managed.previous_sample(tmp, previous_sample, f"{system}-{arch}", pack, key)
     key.unlink()
     return publisher, package.read_bytes()
 
@@ -126,7 +132,11 @@ def disposable(tmp, publisher, private=False):
             time.sleep(0.1)
         else:
             raise TimeoutError("Temporary Reign readiness")
-        adapter = portal.browser_adapter(profile, port) if private else contextlib.nullcontext()
+        adapter = (
+            portal.browser_adapter(profile, port)
+            if private
+            else contextlib.nullcontext()
+        )
         with adapter:
             admin = e2e.Browser(origin)
             discovery = admin.call(DISCOVERY)
@@ -152,7 +162,7 @@ def install(admin, csrf, package, upgrading=False):
         token = admin.tokens(SCOPE, CLIENT)["access_token"]
 
         def generation():
-            service, = admin.route(("core", "services.list"), token=token)["services"]
+            (service,) = admin.route(("core", "services.list"), token=token)["services"]
             assert service["service_id"] == "remote" and service["status"] == "ready"
             return service["generation"]
 
@@ -167,9 +177,17 @@ def install(admin, csrf, package, upgrading=False):
     admin.call(HOME + "/action", dict(fields, action="install"), 303)
     page = wait_for(admin, lambda page: "运行中" in page)
     if upgrading:
-        version = re.search(r'^release = "([^"]+)"', (ROOT / "server/service.toml").read_text(), re.M)[1]
-        assert version in page and generation() > previous, "Service did not switch to this release"
-        print(f"PASS  upgraded to {version}, existing OAuth grant still valid", flush=True)
+        version = re.search(
+            r'^release = "([^"]+)"',
+            (ROOT / "server/service.toml").read_text(),
+            re.MULTILINE,
+        )[1]
+        assert version in page and generation() > previous, (
+            "Service did not switch to this release"
+        )
+        print(
+            f"PASS  upgraded to {version}, existing OAuth grant still valid", flush=True
+        )
     assert "remote:connect" in admin.call(DISCOVERY)["scopes_supported"]
     print(
         "PASS  signature rejection, installation, mTLS registration and readiness",
@@ -216,9 +234,9 @@ def permissions(admin, csrf):
         second.route(SIGNAL, token=second_token, bidi=True, space=current, status=403)
         admin.route(("remote", "relay.attach"), token=token, bidi=True, status=403)
         admin.route(SIGNAL, {"role": "host", "code": "bad"}, 422, token, bidi=True)
-        admin.route(
-            SIGNAL, {"role": "viewer", "code": "00001111"}, 404, token, bidi=True
-        )
+    # One miss across both client types leaves room for the cross-account
+    # assertion when the managed policy lowers the limit to two.
+    admin.route(SIGNAL, {"role": "viewer", "code": "00001111"}, 404, token, bidi=True)
     print(
         "PASS  desktop/mobile OAuth PKCE, scopes, two-account isolation, relay protection and signal validation",
         flush=True,
@@ -234,7 +252,7 @@ def event(proc, timeout):
     return json.loads(line)
 
 
-def session(admin, relay, readonly=False, handover=False):
+def session(admin, relay=False, readonly=False, handover=False, network="auto"):
     viewer_client = "remote-mobile" if readonly else CLIENT
     host, viewer = admin.tokens(SCOPE, CLIENT), admin.tokens(SCOPE, viewer_client)
     request = {
@@ -242,6 +260,7 @@ def session(admin, relay, readonly=False, handover=False):
         "host": host,
         "viewer": viewer,
         "relay": relay,
+        "network": network,
         "readonly": readonly,
         "handover": handover,
     }
@@ -250,8 +269,25 @@ def session(admin, relay, readonly=False, handover=False):
         proc.stdin.write((json.dumps(request) + "\n").encode())
         proc.stdin.close()
         live = event(proc, 40)
-        expected = {"Relay"} if relay else {"P2P · QUIC", "P2P · TCP"}
-        assert live["ok"] is True and live["path"] in expected and live["switched"] == handover
+        if network == "relay-disabled":
+            assert live == {"relay_denied": True} and proc.wait(timeout=5) == 0
+            print(
+                "PASS  direct-only policy prevents fallback when unreachable",
+                flush=True,
+            )
+            return
+        expected = {
+            "punch": {"P2P · QUIC · UDP 打洞"},
+            "blocked-punch": {"Relay"},
+            "reverse": {"P2P · QUIC · 反向"},
+            "tcp": {"P2P · TCP"},
+            "legacy": {"P2P · QUIC"},
+        }.get(network, {"Relay"} if relay else {"P2P · QUIC"})
+        assert (
+            live["ok"] is True
+            and live["path"] in expected
+            and live["switched"] == handover
+        )
         # A revocation must end the active direct link as well as the relay.
         # The read-only pair must survive past the initial 12-second grant lease.
         wait = 12.5 if readonly else 1.0
@@ -277,7 +313,7 @@ def session(admin, relay, readonly=False, handover=False):
         if handover:
             mode = "→ Relay, static frame and new input only"
         print(
-            f"PASS  {live['path']} {mode}, revoked in {elapsed:.2f}s, host grant intact",
+            f"PASS  {network} {live['path']} {mode}, connect={live['connect_ms']}ms, switch={live['switch_ms']}ms, revoked in {elapsed:.2f}s, host grant intact",
             flush=True,
         )
     finally:
@@ -286,6 +322,35 @@ def session(admin, relay, readonly=False, handover=False):
             proc.wait()
         proc.stdin.close()
         proc.stdout.close()
+
+
+def data_fields(admin):
+    page = admin.call("/admin/data?service=remote")
+    assert 'id="data-refresh"' not in page
+    fields = e2e.Inputs(page).values
+    return {k: fields[k] for k in ("csrf", "service", "generation")}
+
+
+def configure(admin, **overrides):
+    fields = data_fields(admin)
+    changes = {"value." + k: str(v) for k, v in overrides.items()}
+    admin.call("/admin/data/config", {**fields, **changes}, 303)
+    wait_for(admin, lambda page: "运行中" in page)
+    assert data_fields(admin)["generation"] != fields["generation"]
+
+
+def nat_checks(admin):
+    from nat import two_nats
+
+    for blocked, drop_first in ((False, 0), (False, 4), (True, 0)):
+        with two_nats(blocked, drop_first) as endpoint:
+            configure(admin, stun_server=endpoint)
+            session(
+                admin,
+                network="blocked-punch" if blocked else "punch",
+                handover=not blocked,
+            )
+    configure(admin, stun_server="")
 
 
 def main():
@@ -301,18 +366,40 @@ def main():
         help="also check the native debug library and the PKCE callback",
     )
     parser.add_argument(
-        "--package-dir", type=Path,
+        "--package-dir",
+        type=Path,
         help="install the matching trusted release and publisher.pub instead of a temporary build",
     )
     parser.add_argument(
-        "--upgrade-from", type=Path,
+        "--upgrade-from",
+        type=Path,
         help="install an older trusted package directory before the current --package-dir",
     )
     parser.add_argument(
-        "--portal", action="store_true",
+        "--portal",
+        action="store_true",
         help="use Reign's private local browser adapter, with a separate Route port",
     )
+    parser.add_argument(
+        "--nat",
+        action="store_true",
+        help="exercise translated and deliberately blocked UDP paths",
+    )
+    parser.add_argument(
+        "--managed",
+        action="store_true",
+        help="check managed data, config, logs, audits and recovery",
+    )
+    parser.add_argument(
+        "--previous-sample",
+        type=Path,
+        help="test-key upgrade from the exact v0.1.1 artifact",
+    )
     args = parser.parse_args()
+    if args.previous_sample and (args.package_dir or args.upgrade_from):
+        parser.error("--previous-sample requires disposable signing")
+    if args.nat and args.service_only:
+        parser.error("--nat runs paired clients")
     if args.upgrade_from and not args.package_dir:
         parser.error("--upgrade-from also requires --package-dir")
     binaries = [BIN / "reign", Path(e2e.ROUTE)]
@@ -331,14 +418,15 @@ def main():
             raise SystemExit(f"Build missing executable {binary} (see tests/README.md)")
     with tempfile.TemporaryDirectory(prefix="remote-reign-") as directory:
         tmp = Path(directory)
-        publisher, package = bundle(tmp, args.package_dir)
+        publisher, package = bundle(tmp, args.package_dir, args.previous_sample)
+        older = (tmp / "previous.reign").read_bytes() if args.previous_sample else None
         if args.upgrade_from:
             old_publisher, older = bundle(tmp, args.upgrade_from)
             assert old_publisher == publisher, "Upgrade must use the same publisher"
         with disposable(tmp, publisher, args.portal) as (admin, csrf):
-            if args.upgrade_from:
+            if older:
                 install(admin, csrf, older)
-            install(admin, csrf, package, upgrading=bool(args.upgrade_from))
+            install(admin, csrf, package, upgrading=bool(older))
             second_token = permissions(admin, csrf)
             if args.with_bridge:
                 bridge.verify(admin, second_token, e2e.Inputs, library)
@@ -347,6 +435,26 @@ def main():
                 session(admin, relay=True)
                 session(admin, relay=False, handover=True)
                 session(admin, relay=True, readonly=True)
+                session(admin, network="reverse")
+                session(admin, network="tcp")
+                session(admin, network="legacy")
+                if args.nat:
+                    nat_checks(admin)
+            if args.managed:
+                import managed
+
+                if not args.service_only:
+                    configure(admin, allow_relay="false")
+                    session(admin, network="relay-disabled", relay=True)
+                    configure(admin, allow_relay="true")
+                managed.exercise(
+                    admin,
+                    csrf,
+                    bool(older),
+                    configure,
+                    data_fields,
+                    not args.service_only,
+                )
 
 
 if __name__ == "__main__":

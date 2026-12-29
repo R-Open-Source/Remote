@@ -67,6 +67,28 @@ enum Action {
     Import(String),
 }
 
+/// Synthetic network constraints for the integration probe. The native bridge
+/// always uses Automatic. Each other mode can only remove connectivity.
+#[doc(hidden)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Connectivity {
+    Automatic,
+    Isolated,
+    OutboundOnly,
+    PunchOnly,
+    TcpOnly,
+    Legacy,
+}
+impl Connectivity {
+    fn direct(self, path: route::Paths) -> bool {
+        match self {
+            Self::Isolated | Self::PunchOnly => false,
+            Self::TcpOnly => path == route::Paths::TcpTls,
+            _ => true,
+        }
+    }
+}
+
 struct Session {
     ui: Ui,
     state: Value,
@@ -75,7 +97,7 @@ struct Session {
     replies: (mpsc::Sender<Result<String>>, mpsc::Receiver<Result<String>>),
     interrupt: route::CancellationToken,
     frames: watch::Receiver<Option<Vec<u8>>>,
-    no_candidates: bool,
+    network: Connectivity,
 }
 
 struct Dispatch {
@@ -95,16 +117,21 @@ pub struct Client {
 impl Client {
     /// The caller must have entered a Tokio runtime.
     pub fn start(platform: &'static str) -> Self {
-        Self::create(platform, false)
+        Self::create(platform, Connectivity::Automatic)
     }
 
     /// No local interfaces, as on an isolated network. Never selectable from the UI.
     #[doc(hidden)]
     pub fn without_interfaces_for_test(platform: &'static str) -> Self {
-        Self::create(platform, true)
+        Self::create(platform, Connectivity::Isolated)
     }
 
-    fn create(platform: &'static str, no_candidates: bool) -> Self {
+    #[doc(hidden)]
+    pub fn constrained_for_test(platform: &'static str, network: Connectivity) -> Self {
+        Self::create(platform, network)
+    }
+
+    fn create(platform: &'static str, network: Connectivity) -> Self {
         let ui = Ui::default();
         let (idle, rx) = mpsc::channel(4);
         let (cancel, stops) = watch::channel(String::new());
@@ -127,7 +154,7 @@ impl Client {
             dispatch,
             interrupt,
             closed,
-            no_candidates,
+            network,
             account: None,
         };
         tokio::spawn(driver.run(rx, stops));
@@ -230,7 +257,7 @@ struct Driver {
     dispatch: Arc<Mutex<Dispatch>>,
     interrupt: route::CancellationToken,
     closed: route::CancellationToken,
-    no_candidates: bool,
+    network: Connectivity,
     account: Option<Account>,
 }
 
@@ -239,7 +266,7 @@ impl Driver {
         let mut state = json!({
             "type":"state","phase":"offline","platform":self.platform,"issuer":"","user":"",
             "code":"","peer":"","role":"","fingerprint":"","control":false,"rift":false,
-            "path":"","message":""
+            "path":"","stun":"","message":""
         });
         if let Some(account) = &self.account {
             state["phase"] = "idle".into();
@@ -340,7 +367,7 @@ impl Driver {
                     frames: watch::channel(None).1,
                     replies: mpsc::channel(16),
                     interrupt: self.interrupt.clone(),
-                    no_candidates: self.no_candidates,
+                    network: self.network,
                 };
                 let result = tokio::select! {
                     biased;

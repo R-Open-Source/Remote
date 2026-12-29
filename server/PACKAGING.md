@@ -1,6 +1,6 @@
 # Remote 服务端签名包
 
-Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使用公开的 Reign 0.3.0-pre.1 SDK、Route/1、Rust、C 编译器及 CMake。服务端最低要求 Reign 0.2.0。若要自行编译签名工具，可将 [Reign 源码](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530) 放在 `../Reign`。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
+Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使用公开的 Reign 0.4.0-pre.1 SDK、Route/1、Rust、C 编译器及 CMake。服务端最低要求 Reign 0.4.0-pre.1。若要自行编译签名工具，可将 [Reign 源码](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1) 放在 `../Reign`。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
 
 ## 已有签名包
 
@@ -14,6 +14,7 @@ Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使�
 cargo build --locked --release --manifest-path ../Reign/Cargo.toml \
   --target-dir "$PWD/target" -p reign-package --bin reign-pack
 export REIGN_PACK="$PWD/target/release/reign-pack"
+"$REIGN_PACK" check --dir server
 ```
 
 仅在首次建立发布身份时执行下列命令。私钥保存在工作区外。将命令输出的公钥通过可信渠道提供给管理员，妥善备份私钥，服务端只需公钥。
@@ -43,7 +44,7 @@ rustup target add aarch64-unknown-linux-musl
 ./server/package.sh "$key" linux-arm64
 ```
 
-第二个参数省略时按 Rust 宿主选择平台。第三个参数可以指定输出目录，默认生成 `dist/remote-server-<版本>-<平台>.reign`。脚本会检查 Linux 静态链接，避免在精简容器中找不到动态加载器。未指定 `REIGN_PACK` 时脚本会从相邻 Reign 源码构建宿主工具。
+第二个参数省略时按 Rust 宿主选择平台。第三个参数可以指定输出目录，默认生成 `dist/remote-server-<版本>-<平台>.reign`。脚本会检查 Linux 静态链接，避免在精简容器中找不到动态加载器。未指定 `REIGN_PACK` 时脚本会用 Cargo 锁定的 Reign SDK 所在仓库构建宿主工具。签名前会先执行 `reign-pack check --dir server`。
 
 `reign-pack` 在写出前会验签、校验服务清单和客户端权限，写出后打印 SHA-256。包内仅含 `service.toml`、`clients.toml`、`platform` 和 `bin/server`。已有同名文件时停止，避免覆盖之前的包。发布新版需同步更新根目录的 `Cargo.toml`、锁文件及 `server/service.toml` 中的版本。
 
@@ -67,3 +68,9 @@ done
 1. 在 Reign 的 `publishers` 配置数组中加入已核验的公钥，或将其加入进程环境变量 `REIGN_PUBLISHERS` 的逗号分隔公钥列表。保留其他可信发布者。配置变更后重启 Reign。
 2. 管理员打开「服务中心 → 导入签名包」，上传与宿主平台匹配的 `.reign`，核对发布者、版本和 `remote:connect` 权限，选择「批准并安装」。
 3. 确认状态切到「运行中」。Reign 负责启动子进程、注册两个 OAuth 客户端并转发 Route 流。默认私有部署下，设备通过各自的本机 `reign-portal` 完成浏览器登录，应用使用 OAuth 令牌连接 Route。也可对接已配置的 HTTPS 账号入口。受管服务的内部端口保持在回环地址。
+
+## 从 0.1.1 更新
+
+先将 Reign 升级到 v0.4.0-pre.1 或兼容新版。使用原发布者公钥，在「服务中心」导入新包并核对版本。等待活动调用结束后切换，或经用户同意主动断开本服务的调用。Reign 创建迁移前备份，在数据副本中初始化受管 SQLite 库，完成注册和健康检查后切换。更新未扩大授权范围，现有 OAuth 授权可继续使用。运行中的远控需要重新配对。
+
+需要恢复时，在 Reign 后台选择 Remote 的对应恢复点，按提示确认服务 ID。使用当前签名程序恢复，成功后要重新登录。手动备份和配置变更都可能短暂中断共享，请安排在空闲时段。详细说明见[数据与配置](README.md)和[Reign 恢复手册](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/recovery.md)。

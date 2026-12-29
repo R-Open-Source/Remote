@@ -1,7 +1,7 @@
 //! Disposable two-endpoint test. No system capture, keyboard or Rift access.
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use remote_core::Client;
+use remote_core::{Client, Connectivity};
 use serde_json::{Value, json};
 use std::{
     io::{self, Write},
@@ -16,7 +16,7 @@ async fn read(client: &Client, expected: &str) -> Result<Value> {
                 if e["phase"] == expected {
                     return Ok(e);
                 }
-                if e["phase"] == "idle" || e["phase"] == "offline" {
+                if e["phase"] == "idle" || e["phase"] == "offline" || e["phase"] == "live" {
                     bail!("unexpected session end during {expected}: {}", e["message"]);
                 }
             } else if e["type"] == expected {
@@ -41,12 +41,16 @@ async fn login(c: &Client, request: &Value, who: &str) -> Result<()> {
 async fn probe(data: Value) -> Result<()> {
     // A mobile host cannot access desktop APIs. Its camera and input go
     // through the same narrowly scoped native bridge as on a physical device.
-    let host = if data["relay"] == true {
-        Client::without_interfaces_for_test("Android")
-    } else {
-        Client::start("Android")
+    let (first, second) = match data["network"].as_str() {
+        Some("punch" | "blocked-punch") => (Connectivity::PunchOnly, Connectivity::PunchOnly),
+        Some("reverse") => (Connectivity::OutboundOnly, Connectivity::Automatic),
+        Some("legacy") => (Connectivity::Legacy, Connectivity::Automatic),
+        Some("tcp") => (Connectivity::TcpOnly, Connectivity::TcpOnly),
+        _ if data["relay"] == true => (Connectivity::Isolated, Connectivity::Automatic),
+        _ => (Connectivity::Automatic, Connectivity::Automatic),
     };
-    let viewer = Client::start("iOS");
+    let host = Client::constrained_for_test("Android", first);
+    let viewer = Client::constrained_for_test("iOS", second);
     tokio::try_join!(login(&host, &data, "host"), login(&viewer, &data, "viewer"))?;
     host.command(json!({"type":"host"}));
     let code = loop {
@@ -63,9 +67,26 @@ async fn probe(data: Value) -> Result<()> {
             && a["peer"] == "iOS"
             && b["peer"] == "Android"
     );
+    if matches!(data["network"].as_str(), Some("punch" | "blocked-punch")) {
+        ensure!(!a["stun"].as_str().unwrap_or_default().is_empty() && a["stun"] == b["stun"]);
+    }
+    if data["network"] == "legacy" {
+        ensure!(a["stun"] == "" && b["stun"] == "");
+    }
     let control = data["readonly"] != true;
+    let start = std::time::Instant::now();
     host.command(json!({"type":"approve","control":control,"rift":true}));
     viewer.command(json!({"type":"approve"}));
+    if data["network"] == "relay-disabled" {
+        let (a, b) = tokio::try_join!(read(&host, "idle"), read(&viewer, "idle"))?;
+        ensure!([a, b].iter().any(|e| {
+            e["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("管理员已关闭中继"))
+        }));
+        println!("{}", json!({"relay_denied":true}));
+        return Ok(());
+    }
     let (a, b) = tokio::try_join!(read(&host, "live"), read(&viewer, "live"))?;
     ensure!(
         a["path"] == b["path"]
@@ -73,6 +94,7 @@ async fn probe(data: Value) -> Result<()> {
             && b["control"] == control
             && b["rift"] == false
     );
+    let connect_ms = start.elapsed().as_millis();
     let mut jpeg = vec![];
     let rgb = (0..1024 * 768 * 3)
         .map(|i| (i * 33 % 251) as u8)
@@ -100,11 +122,14 @@ async fn probe(data: Value) -> Result<()> {
                 .is_err()
         );
     }
+    let mut switch_ms = 0;
     if data["handover"] == true {
+        let switched = std::time::Instant::now();
         ensure!(a["path"].as_str().is_some_and(|p| p.starts_with("P2P")));
         viewer.interrupt_peer_for_test();
         let (a, b) = tokio::try_join!(read(&host, "live"), read(&viewer, "live"))?;
         ensure!(a["path"] == "Relay" && b["path"] == "Relay");
+        switch_ms = switched.elapsed().as_millis();
         // A static screen is not captured twice. Confirm we still get the
         // latest frame, no stale input and the new path accepts fresh input.
         let frame = read(&viewer, "frame").await?;
@@ -115,7 +140,7 @@ async fn probe(data: Value) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"ok":true,"path":a["path"],"switched":data["handover"]==true})
+        json!({"ok":true,"path":a["path"],"switched":data["handover"]==true,"connect_ms":connect_ms,"switch_ms":switch_ms})
     );
     io::stdout().flush()?;
     tokio::try_join!(read(&host, "idle"), read(&viewer, "idle"))?;
