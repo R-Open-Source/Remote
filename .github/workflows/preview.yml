@@ -8,6 +8,11 @@ on:
         type: choice
         options: [all, windows, ios, linux, linux-amd64, linux-arm64]
         default: all
+      apple_runner:
+        description: macOS image for Xcode and iOS Simulator
+        type: choice
+        options: [macos-26, macos-15, macos-15-intel, macos-latest]
+        default: macos-26
 
 # Artifacts stay unsigned until checked on the release host. No publisher key in CI.
 permissions:
@@ -44,8 +49,8 @@ jobs:
 
   ios:
     if: inputs.platform == 'all' || inputs.platform == 'ios'
-    runs-on: macos-latest
-    timeout-minutes: 45
+    runs-on: ${{ inputs.apple_runner }}
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -54,7 +59,9 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          simulator=aarch64-apple-ios-sim
+          if [[ "$(uname -m)" == x86_64 ]]; then simulator=x86_64-apple-ios; fi
+          rustup toolchain install 1.100.1 --profile minimal --target "aarch64-apple-ios,$simulator"
           rustup override set 1.100.1
           ./apps/ios/check.sh
           ./apps/ios/build.sh device
@@ -126,6 +133,28 @@ jobs:
           # Without a Reign bootstrap startup must fail immediately.
           if ./remote-server </dev/null; then exit 1; fi
           sha256sum remote-server
+      - name: Install the static binary in a disposable Reign and exercise both transports
+        if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          set -euo pipefail
+          source scripts/build-paths.sh
+          # Use the server and test fixtures from the same public Git revision
+          # that Cargo already resolved for both SDKs. Leave its cache intact.
+          checkout=$(cargo metadata --locked --format-version 1 | python3 -c '
+          import json, pathlib, sys
+          sdk, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "reign-client")
+          print(pathlib.Path(sdk["manifest_path"]).parents[2])')
+          export REMOTE_TEST_REIGN="$RUNNER_TEMP/Reign"
+          mkdir -p "$REMOTE_TEST_REIGN"
+          git -C "$checkout" archive HEAD | tar -x -C "$REMOTE_TEST_REIGN"
+          cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign -p reign-portal -p reign-package --bins
+          cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign-client --example route-check
+          cargo build --locked -p remote-core --lib --example probe
+          # The fixture generates a temporary publisher key which it discards
+          # before installing. Only the original unsigned ELF leaves the runner.
+          REMOTE_TEST_SERVER="$PWD/remote-server" python3 -B tests/reign.py --portal --with-bridge
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform
         with:

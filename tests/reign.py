@@ -20,7 +20,7 @@ import bridge
 ROOT = Path(__file__).resolve().parents[1]
 REIGN = Path(os.environ.get("REMOTE_TEST_REIGN", ROOT.parent / "Reign")).resolve()
 BIN = REIGN / "target/debug"
-PROGRAM = ROOT / "target/debug/remote-server"
+PROGRAM = Path(os.environ.get("REMOTE_TEST_SERVER", ROOT / "target/debug/remote-server")).resolve()
 PROBE = ROOT / "target/debug/examples/probe"
 CLIENT = "remote-desktop"
 SCOPE = "profile offline_access remote:connect"

@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要额外准备 [Reign 0.3.0-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530)、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录。
+需要额外准备 [Reign 0.3.0-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530)、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
