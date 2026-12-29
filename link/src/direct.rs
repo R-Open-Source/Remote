@@ -178,22 +178,27 @@ impl Listener {
         self.candidates.clone()
     }
 
-    async fn incoming(&self) -> route::ConnectResult<route::Incoming> {
-        match self.servers.as_slice() {
-            [a, b] => tokio::select! { r = a.accept() => r, r = b.accept() => r },
-            [a] => a.accept().await,
-            _ => std::future::pending().await,
-        }
-    }
-
     /// Remain cancellable by the signalling layer throughout. A stray packet
     /// or a stalled unauthenticated socket must not displace the paired device.
     pub async fn accept(self) -> Result<Channel> {
+        // A Route accept may already own an incoming handshake when its future
+        // is woken. Keep one pending operation per listener across select rounds
+        // so activity on another interface cannot discard that handshake.
+        async fn next(server: Server) -> (Server, route::ConnectResult<route::Incoming>) {
+            let result = server.accept().await;
+            (server, result)
+        }
+        let mut listeners = JoinSet::new();
+        for server in self.servers {
+            listeners.spawn(next(server));
+        }
         let mut handshakes = JoinSet::new();
         loop {
             tokio::select! {
-                next = self.incoming(), if handshakes.len() < MAX_CANDIDATES * 2 => {
-                    let incoming = next?;
+                Some(result) = listeners.join_next(), if handshakes.len() < MAX_CANDIDATES * 2 => {
+                    let (server, incoming) = result?;
+                    let incoming = incoming?;
+                    listeners.spawn(next(server));
                     let pin = self.pin.clone();
                     handshakes.spawn(async move {
                         timeout(Duration::from_secs(5), async {
@@ -218,6 +223,8 @@ impl Listener {
                 Some(result) = handshakes.join_next(), if !handshakes.is_empty() => {
                     if let Some(channel) = result? { return Ok(channel); }
                 }
+                // No usable local addresses. Await the viewer's relay decision.
+                else => std::future::pending().await,
             }
         }
     }
@@ -390,6 +397,18 @@ mod tests {
         );
         assert!(viewer.dial(&[], vec![]).await.is_err());
         assert!(viewer.dial(&viewer.certificate(), vec![]).await.is_err());
+        // A host without a routable interface still waits for the viewer's
+        // selection on the authenticated signalling channel.
+        let empty = Listener {
+            servers: vec![],
+            candidates: vec![],
+            pin: Arc::from(viewer.certificate()),
+        };
+        assert!(
+            timeout(Duration::from_millis(20), empty.accept())
+                .await
+                .is_err()
+        );
         let listener = local_listener(&host, &viewer.certificate(), Paths::PreferQuic).await;
         let addr = listener.addresses();
         let task = AbortOnDropHandle::new(tokio::spawn(listener.accept()));
