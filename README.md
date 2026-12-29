@@ -37,7 +37,7 @@ Remote 0.2.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5
 
 一次登录可在同一进程内发起多次远控。P2P 切换到 Relay 或点「打开 Rift」都不会重复发起 Reign OAuth。会话结束后账号仍可用，主动退出会撤销本次授权。重启应用、刷新失败或授权被撤销后，请重新登录。远程操作系统和终端内其他服务的登录要求保持原样。
 
-[Android 授权页](docs/screenshots/android-oauth.png) · [登录后的连接页](docs/screenshots/android-connected.png) · [实际中继会话](docs/screenshots/android-relay.png)
+[Android 授权页](docs/screenshots/android-oauth.png) · [登录后的连接页](docs/screenshots/android-connected.png) · [反向 QUIC 直连](docs/screenshots/android-reverse.jpg) · [只读共享](docs/screenshots/android-read-only.jpg) · [中继会话](docs/screenshots/android-relay.png)
 
 ## 连接与操作
 

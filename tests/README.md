@@ -43,6 +43,40 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 
 签名前可用 `--previous-sample /path/to/remote-server-0.1.1-linux-amd64.reign` 替换两个目录参数，并按测试机替换架构。脚本会先匹配已知 SHA-256，再用同一临时密钥封装旧样本和新程序。GitHub Actions 的 `linux-published` 则直接验证两个架构的原始预发布签名包。
 
+## 0.2.0-pre.1 预发布验收
+
+[构建与集成测试](https://github.com/R-Open-Source/Remote/actions/runs/52519012213)使用 [fdc8286](https://github.com/R-Open-Source/Remote/commit/fdc82862768365b91ce9478b8a41871d65b1ebca) 和 Reign v0.4.0-pre.1。签名前核对了源代码提交、GitHub 下载包与内部程序各自的 SHA-256。签名后解包，逐字节确认两份 Linux 程序都与构建机上通过测试的文件相同。
+
+### UDP 打洞与回退
+
+在一台 Apple Silicon Mac 上启动临时 Reign，安装 macOS 签名服务包，再运行两个 Rust 客户端。`tests/nat.py` 在本机模拟两台会改写端口的 NAT 网关和一个 STUN 应答器。双方都向对方发过包后，模拟网关才开始转发。测试限制普通直连路径以单独测量 IPv4 打洞与回退。每种条件轮流测 10 次，从测试程序向两端发出批准指令开始计时，直到两端都报告连接可用。每次再校验完整 JPEG、指针输入和授权撤销。
+
+| 测试条件 | 选中的路径 | 结果 | 建连耗时中位数 | 范围 |
+| --- | --- | ---: | ---: | ---: |
+| 两侧端口都被改写 | P2P · QUIC · UDP 打洞 | 10/10 | 19 ms | 14–24 ms |
+| 额外丢弃一个方向的前 4 包 | P2P · QUIC · UDP 打洞 | 10/10 | 505 ms | 384–519 ms |
+| 阻断所有对端 UDP 探测 | Relay | 10/10 | 989.5 ms | 985–996 ms |
+
+逐包核对了 UDP 来源端口，成功打洞的会话全程复用了探测端口。还验证了直接 QUIC 可用时不会向配置的 STUN 地址发包，以及关闭中继后直连不可用会终止连接。以上为受控环境下的路径选择与时间，不代表公网成功率、真实跨网延迟或画面帧率。
+
+### Android 与 Mac
+
+在隔离的 Android 15 ARM64 模拟器中从 0.1.1 覆盖安装到 0.2.0-pre.1。用 ADB 仅转发本机账号入口和测试 Route 的 TCP 端口。Android 在系统浏览器完成 OAuth，Mac 端通过原生接口调用发行版 Rust 核心，以临时账号配对。两端核对指纹，Android 端经系统授权使用 MediaProjection 实际采集。两次均选中 Android 向 Mac 拨号的反向 QUIC，未使用中继。
+
+| 允许控制 | 仅观看 |
+| --- | --- |
+| [主控端收到的画面](../docs/screenshots/android-reverse.jpg) | [主控端收到的画面](../docs/screenshots/android-read-only.jpg) |
+| Mac 发送主页操作，模拟器回到桌面，接收端同步看到桌面 | 同一个操作未使模拟器离开共享页 |
+
+两次结束后，系统录屏会话均已释放。第二次配对没有重复发起 OAuth。模拟器测试未使用手机真机、个人账号或真实桌面采集。
+
+### 兼容性与管理
+
+- 从 [GitHub 预发布页](https://github.com/R-Open-Source/Remote/releases/tag/v0.2.0-pre.1)匿名下载全部 13 个附件，逐字节比对并用 0.1.1 的公钥验签。[Linux 签名包复测](https://github.com/R-Open-Source/Remote/actions/runs/52524832990)在 amd64 和 arm64 上分别直接导入 0.1.1 和新版签名包。两种架构都通过升级、打洞、中继、授权撤销、重启、配置回退、审计和恢复检查。对照运行日志，两个版本共四份 Linux 包的 SHA-256 都与对应发行文件一致。
+- 使用签名包在原生 macOS ARM64 上全新安装，从 0.1.1 升级，再恢复 v1 迁移前备份和 v2 手动备份。验证配置错误回退、按账号限额、审计与日志关联、普通升级保留授权、停用和恢复后撤销授权。
+- 0.1.1 客户端连接新服务、新客户端连接 0.1.1 服务，均通过 OAuth、直连、中继、会话内切换和撤销检查。另在两个独立进程中互换新旧客户端主控与被控角色，验证了画面、文字输入和撤销。混用时仍按旧版方式协商地址。
+- Windows x64 和 macOS ARM64 均从解压后的客户端验证了界面与核心启动。macOS 为本地签名，Android 为调试签名，iOS 为未签名设备包。主应用和广播扩展都通过了 arm64 检查，模拟器冷启动后展示了 Reign 登录页。此次未在 iOS 真机上验证广播和控制。
+
 ## 0.1.1 预发布验收
 
 - 在原生 macOS ARM64 的临时 Reign 0.2.0 和 0.3.0-pre.1 上安装 0.1.0 后升级到 0.1.1 签名包，原有授权继续有效。另在 0.3.0-pre.1 上验证全新安装。均已通过配对和传输测试。
