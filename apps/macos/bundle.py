@@ -21,7 +21,11 @@ def validate(bundle):
     if (info["CFBundleIdentifier"], info["CFBundleExecutable"]) != ("io.github.ayasukaran.remote", "Remote"):
         sys.exit("已有程序与本项目不匹配")
     run("codesign", "--verify", "--deep", "--strict", bundle)
-    run("lipo", "-verify_arch", "arm64", bundle / "Contents/MacOS/Remote")
+    archs = subprocess.check_output(
+        ["xcrun", "lipo", bundle / "Contents/MacOS/Remote", "-archs"], text=True
+    )
+    if archs.split() != ["arm64"]:
+        sys.exit("应用程序架构与预期的 arm64 不符")
     return int(info["CFBundleVersion"])
 
 

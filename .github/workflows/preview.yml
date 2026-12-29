@@ -66,10 +66,18 @@ jobs:
           ./apps/ios/check.sh
           ./apps/ios/build.sh device
           app=target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app
-          xcrun lipo -verify_arch arm64 "$app/Remote"
-          xcrun lipo -verify_arch arm64 "$app/PlugIns/Broadcast.appex/Broadcast"
+          for binary in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do
+            test "$(xcrun lipo "$binary" -archs)" = arm64
+          done
           mkdir -p dist
           ditto -c -k --keepParent --norsrc "$app" dist/Remote-iOS-arm64-unsigned.zip
+          shasum -a 256 dist/Remote-iOS-arm64-unsigned.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ios-arm64
+          path: dist/Remote-iOS-arm64-unsigned.zip
+          if-no-files-found: error
+          retention-days: 3
       - name: Launch a fresh simulator and check the client stays running
         run: |
           set -euo pipefail
@@ -86,10 +94,8 @@ jobs:
           xcrun simctl terminate "$device" "$id"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: ios-arm64
-          path: |
-            dist/Remote-iOS-arm64-unsigned.zip
-            dist/ios-simulator.png
+          name: ios-simulator
+          path: dist/ios-simulator.png
           if-no-files-found: error
           retention-days: 3
 
