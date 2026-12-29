@@ -4,7 +4,9 @@ Remote 使用 Rust 2024 edition。0.1.1 使用 Rust 1.100.1 验证。需要平�
 
 ## 依赖
 
-开发工作区把 Remote 和 Reign 放在同一父目录。Remote 的客户端和受管服务分别通过 `reign-client` 与 `reign-service` 使用同一份 Route 绑定。使用 [Route SDK](https://github.com/R-Open-Source/Route-SDK) 提供的签名运行库，首次构建会校验当前平台对应的压缩包及静态库。离线构建时，将官方发布的 `route-<target>.gz` 原样保存在 `ROUTE_SDK_DIR` 指向的目录，同时准备好 Cargo 依赖缓存。不要将服务器凭据或私有入口配置放入构建目录。
+构建客户端和服务程序只需克隆本仓库。Cargo 从公开的 [Reign 0.3.0-pre.1 提交](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530) 取得 `reign-client` 和 `reign-service`。两者共用随该提交提供的 [Route SDK 绑定](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530/vendor/route-sdk)，不需要访问私有实现。
+
+运行库来自 [Route SDK v1.0.0-pre.2](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.2)。首次构建会验证 Ed25519 签名的清单，再检查所需平台的压缩包及静态库大小和 SHA-256。离线构建时，将官方发布的 `route-<target>.gz` 原样保存在 `ROUTE_SDK_DIR` 指向的目录，同时准备好 Cargo 依赖缓存。不要将服务器凭据或私有入口配置放入构建目录。
 
 单独构建客户端无需安装 Rift。需要验证 Reign 服务安装、OAuth、撤销和中继时，另按[联调说明](../tests/README.md)准备与当前工作区版本配套的 Reign。测试使用临时账号、临时数据库和隔离端口。
 

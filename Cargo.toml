@@ -10,8 +10,8 @@ repository = "https://github.com/R-Open-Source/Remote"
 publish = false
 
 [workspace.dependencies]
-reign-client = { path = "../Reign/crates/reign-client" }
-reign-service = { path = "../Reign/crates/reign-service" }
+reign-client = { git = "https://github.com/R-Open-Source/Reign.git", rev = "a757a33277bc4586e0801a2aaf792eff5ffc5530" }
+reign-service = { git = "https://github.com/R-Open-Source/Reign.git", rev = "a757a33277bc4586e0801a2aaf792eff5ffc5530" }
 
 [profile.release]
 strip = true

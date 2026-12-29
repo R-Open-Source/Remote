@@ -44,6 +44,11 @@ def build(bundle, library, check_ui):
         "-import-objc-header", "core/remote.h", "apps/macos/Remote.swift", library,
         *(arg for name in frameworks.split() for arg in ("-framework", name)),
         "-o", executable)
+    # Static native archives can leave absolute object paths in Mach-O debug
+    # symbols even with Rust and Swift path remapping. Strip before signing.
+    run("xcrun", "strip", "-S", "-x", executable)
+    if os.fsencode(Path.home()) in executable.read_bytes():
+        sys.exit("应用仍包含本机用户目录，未替换已有版本")
     run("codesign", "--force", "--sign", "-", bundle)
     version = validate(bundle)
     if check_ui:

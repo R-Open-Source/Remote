@@ -38,4 +38,13 @@ app="$derived/Build/Products/Release-$sdk/Remote.app"
 for item in Remote PlugIns/Broadcast.appex/Broadcast ui/index.html ui/app.js ui/styles.css; do
     test -s "$app/$item" || { echo "构建缺少 $item" >&2; exit 1; }
 done
+for executable in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do
+    if xcrun otool -L "$executable" | grep 'libremote_core'; then
+        echo "Remote 核心必须静态链接" >&2
+        exit 1
+    fi
+    if [[ "$sdk" == iphoneos ]]; then
+        xcrun strip -S -x "$executable"
+    fi
+done
 printf '未签名应用位于 %s\n' "$app"

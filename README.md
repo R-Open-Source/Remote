@@ -13,15 +13,17 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 | macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [下载并解压 Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
 | Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [解压后运行 Remote.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
 | Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
-| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [Xcode 工程](apps/ios/Remote.xcodeproj) · [签名与构建](apps/ios/README.md) |
+| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
 
 iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。iOS 17–26 使用 ReplayKit 广播扩展，iOS 27 起使用 ScreenCaptureKit 系统选择器。工程包含两个分支。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
 ## 先在 Reign 安装一次
 
-1. 使用带服务中心、Route 网关和原生服务 SDK 的 **Reign 0.2.0**。旧版 0.1.0 只支持 Wasm，无法安装本服务。默认私有部署只对外提供 Route 服务，两台设备都需要能访问 Reign 的 Route 入口。
-2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/publisher.pub)，将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-macos-arm64.reign)。
+1. 使用带服务中心、Route 网关和原生服务 SDK 的 [Reign](https://github.com/R-Open-Source/Reign)。服务包最低版本要求是 **0.2.0**，构建使用 **0.3.0-pre.1** 的 SDK。旧版 0.1.0 只支持 Wasm，无法安装本服务。默认私有部署只对外提供 Route 服务，两台设备都需要能访问 Reign 的 Route 入口。
+2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/remote-server-0.1.1-macos-arm64.reign)。
 3. 核对 Remote、版本与权限，批准安装。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
+
+Remote 0.1.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
 
 ## 登录与授权
 
@@ -65,8 +67,8 @@ cargo test --locked --workspace
 ./apps/android/build.sh
 ```
 
-[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证 P2P、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。把下载的附件与 `SHA256SUMS` 放在同一目录，可用 `shasum -a 256 -c SHA256SUMS` 检查。
+[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证 P2P、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
 
 ## 许可
 
-Copyright © 2026 AyasukaRan。Remote 源码采用 [GNU AGPL v3](LICENSE)（`AGPL-3.0-only`），附 [Route 链接例外](ROUTE-EXCEPTION)。[Route SDK](https://github.com/R-Open-Source/Route-SDK) 的预编译运行库适用其单独的[二进制许可](https://github.com/R-Open-Source/Route-SDK/blob/main/BINARY-LICENSE)。各第三方组件保留原有许可。
+Copyright © 2026 AyasukaRan。Remote 源码采用 [GNU AGPL v3](LICENSE)（`AGPL-3.0-only`），附 [Route 链接例外](ROUTE-EXCEPTION)。[Route SDK](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.2) v1.0.0-pre.2 的预编译运行库适用其单独的[二进制许可](https://github.com/R-Open-Source/Route-SDK/blob/v1.0.0-pre.2/BINARY-LICENSE)。各第三方组件保留原有许可。

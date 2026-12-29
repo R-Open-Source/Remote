@@ -1,6 +1,6 @@
 # Remote 服务端签名包
 
-Remote 使用 Reign 受管服务。构建机上将 `Remote` 和 `Reign` 放在同一父目录，以下命令从 `Remote/` 执行。需要带服务中心和原生服务 SDK 的 Reign 0.2.0、Route/1、Rust、C 编译器及 CMake。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
+Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使用公开的 Reign 0.3.0-pre.1 SDK、Route/1、Rust、C 编译器及 CMake。服务端最低要求 Reign 0.2.0。若要自行编译签名工具，可将 [Reign 源码](https://github.com/R-Open-Source/Reign/tree/a757a33277bc4586e0801a2aaf792eff5ffc5530) 放在 `../Reign`。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
 
 ## 已有签名包
 
