@@ -7,7 +7,7 @@
 
 ## 在 iPhone 上共享
 
-**iOS 27 及以上**使用系统 [ScreenCaptureKit 共享选择器](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)。点「共享本机屏幕」，等双方确认指纹后，再在系统选择器里批准共享。系统的屏幕采集后台模式允许切换应用时继续提供画面。此分支需要带 iOS 27 SDK 和 Swift 6.4 或更新编译器的完整 Xcode。
+**使用 iOS 27 SDK 和 Swift 6.4 或更新版本构建时**，iOS 27 及以上使用系统 [ScreenCaptureKit 共享选择器](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)。点「共享本机屏幕」，等双方确认指纹后，再在系统选择器里批准共享。系统的屏幕采集后台模式允许切换应用时继续提供画面。使用较旧 SDK 构建的包只包含下方的 ReplayKit 路径。
 
 **iOS 17 至 26**使用 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。点「共享本机屏幕」，在弹窗点击系统直播按钮，确认 Remote 并开始直播。留在 Remote 中等待共享码，核对另一台设备的指纹后点「开始共享」。系统直播在配对前启动，扩展在双方确认前丢弃所有画面。仅从控制中心单独启动扩展无法建立 Remote 会话。
 

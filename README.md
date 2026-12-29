@@ -15,7 +15,7 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 | Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
 | iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.1.1/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
 
-iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。iOS 17–26 使用 ReplayKit 广播扩展，iOS 27 起使用 ScreenCaptureKit 系统选择器。工程包含两个分支。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
+iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。预发布 ZIP 是未签名设备构建，不能直接安装。iOS 17–26 使用 ReplayKit 广播扩展。源码另有 iOS 27 的 ScreenCaptureKit 分支，需使用 iOS 27 SDK 和 Swift 6.4 或更新版本重新构建。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
 ## 先在 Reign 安装一次
 
