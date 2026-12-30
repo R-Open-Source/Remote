@@ -35,7 +35,7 @@ xcodebuild -project apps/ios/Remote.xcodeproj -scheme Remote -configuration Rele
     ARCHS="$arch" CODE_SIGNING_ALLOWED=NO build
 
 app="$derived/Build/Products/Release-$sdk/Remote.app"
-for item in Remote PlugIns/Broadcast.appex/Broadcast ui/index.html ui/app.js ui/styles.css; do
+for item in Remote PlugIns/Broadcast.appex/Broadcast ui/index.html ui/app.js ui/styles.css ui/icon.png; do
     test -s "$app/$item" || { echo "构建缺少 $item" >&2; exit 1; }
 done
 for executable in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do

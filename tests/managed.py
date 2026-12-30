@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import re
 import secrets
 import subprocess
 import urllib.parse
@@ -51,7 +52,18 @@ def previous_sample(tmp, source, target, pack, key):
     )
 
 
-def exercise(admin, csrf, legacy, configure, data_fields, with_clients):
+def migrated_from_v1(previous):
+    """A v2 patch update has no v1 pre-migration snapshot to restore."""
+    if not previous:
+        return False
+    with zipfile.ZipFile(io.BytesIO(previous[8:-64])) as archive:
+        manifest = archive.read("service.toml")
+    version = re.search(rb"^manifest_version\s*=\s*(\d+)\s*$", manifest, re.MULTILINE)
+    assert version and version[1] in (b"1", b"2")
+    return version[1] == b"1"
+
+
+def exercise(admin, csrf, previous, configure, data_fields, with_clients):
     import e2e
     from services import HOME, exported, wait_for
 
@@ -110,7 +122,7 @@ def exercise(admin, csrf, legacy, configure, data_fields, with_clients):
             ("relay.attach", "relay.attach"),
         }
         print("PASS  both approvals and encrypted relay attachment audited", flush=True)
-    if legacy:
+    if migrated_from_v1(previous):
         html = admin.call(page)
         assert "迁移前" in html and "恢复时迁移" in html
         restore(e2e.Inputs(html).values["backup"])

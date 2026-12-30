@@ -184,6 +184,15 @@ jobs:
             curl --proto '=https' -fsSL --retry 3 -o "$current" "$base/v$version/${current##*/}"
             sha256sum "$previous" "$current"
             python3 -B tests/reign.py "${flags[@]}" --upgrade-from "$RUNNER_TEMP/previous" --package-dir "$RUNNER_TEMP/current"
+            # A same-schema update must also work without a v1 migration.
+            if [[ "$version" != "0.2.0-pre.1" ]]; then
+              mkdir -p "$RUNNER_TEMP/previous-v2"
+              cp "$key" "$RUNNER_TEMP/previous-v2/publisher.pub"
+              prior="$RUNNER_TEMP/previous-v2/remote-server-0.2.0-pre.1-$PLATFORM.reign"
+              curl --proto '=https' -fsSL --retry 3 -o "$prior" "$base/v0.2.0-pre.1/${prior##*/}"
+              sha256sum "$prior"
+              python3 -B tests/reign.py "${flags[@]}" --upgrade-from "$RUNNER_TEMP/previous-v2" --package-dir "$RUNNER_TEMP/current"
+            fi
           else
             # Only test keys are generated on a runner. Only the ELF leaves it.
             REMOTE_TEST_SERVER="$PWD/remote-server" python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"

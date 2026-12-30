@@ -12,7 +12,7 @@ internal object Boundaries {
 
     fun asset(url: String): String? {
         val name = url.removePrefix(home)
-        return name.takeIf { url.startsWith(home) && it in setOf("index.html", "app.js", "styles.css", "icon.svg") }
+        return name.takeIf { url.startsWith(home) && it in setOf("index.html", "app.js", "styles.css", "icon.png") }
     }
 
     // Open the system browser only on the issuer selected for this login.

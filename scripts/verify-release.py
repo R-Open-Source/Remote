@@ -19,7 +19,17 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
 APPLE_VERSION = VERSION.split("-", 1)[0]
 PLATFORMS = ("macos-arm64", "linux-amd64", "linux-arm64")
-UI = {n: (ROOT / "ui" / n).read_bytes() for n in ("index.html", "app.js", "styles.css")}
+UI = {n: (ROOT / "ui" / n).read_bytes() for n in ("index.html", "app.js", "styles.css", "icon.png")}
+ICONSET = "Remote-icons.zip"
+ICONS = (
+    "assets/remote-icon.png", "ui/icon.png", "ui/icon.icns", "apps/windows/Remote.ico",
+    "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+    "apps/ios/App/Assets.xcassets/AppIcon.appiconset/Contents.json",
+    "apps/android/app/src/main/res/drawable/ic_remote.xml",
+    *(f"apps/android/app/src/main/res/mipmap-{d}/ic_launcher.png"
+      for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
+    "scripts/icons.swift",
+)
 
 
 def check(condition, why):
@@ -67,6 +77,21 @@ def inspect_files(archive):
                           f"Local path or credential material in {name}")
 
 
+def check_icons(path, create):
+    if create:
+        # Use an explicit list, fixed metadata and no local paths or timestamps.
+        with zipfile.ZipFile(path, "x") as icons:
+            for name in ICONS:
+                entry = zipfile.ZipInfo(name)
+                entry.external_attr = (0o100755 if name.endswith(".swift") else 0o100644) << 16
+                icons.writestr(entry, (ROOT / name).read_bytes(), zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(path) as icons:
+        inspect_files(icons)
+        check(set(icons.namelist()) == set(ICONS), "Unexpected icon pack contents")
+        for name in ICONS:
+            check(icons.read(name) == (ROOT / name).read_bytes(), f"Outdated icon resource {name}")
+
+
 def check_service(path, platform, public):
     raw = path.read_bytes()
     verify_signature(raw, public)
@@ -98,7 +123,12 @@ def check_app(path, kind):
     with zipfile.ZipFile(path) as z:
         inspect_files(z)
         if kind == "windows":
-            check_pe(z.read("Remote.exe"))
+            exe = z.read("Remote.exe")
+            check_pe(exe)
+            ico = (ROOT / "apps/windows/Remote.ico").read_bytes()
+            for i in range(struct.unpack_from("<H", ico, 4)[0]):
+                size, offset = struct.unpack_from("<II", ico, 6 + 16 * i + 8)
+                check(ico[offset:offset + size] in exe, f"Missing Windows icon {i}")
             check_pe(z.read("remote_core.dll"))
             check_pe(z.read("WebView2Loader.dll"))
             check(f"Remote/{VERSION}" in json.loads(z.read("Remote.deps.json"))["libraries"],
@@ -114,11 +144,21 @@ def check_app(path, kind):
             native = z.read("lib/arm64-v8a/libremote_core.so")
             check(native.startswith(b"\x7fELF") and native[18:20] == b"\xb7\0", "Expected Android ARM64")
             z.getinfo("lib/arm64-v8a/libjnidispatch.so")
+            for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+                resource = f"res/mipmap-{density}-v4/ic_launcher.png"
+                with_icon = z.read(resource)
+                original = ROOT / "apps/android/app/src/main" / resource.replace("-v4/", "/")
+                check(with_icon[16:24] == original.read_bytes()[16:24], f"Invalid {density} icon size")
             assets = "assets/"
         else:
             root = "Remote.app/" + ("Contents/" if kind == "macos" else "")
             info = plistlib.loads(z.read(root + "Info.plist"))
             check(info["CFBundleShortVersionString"] == APPLE_VERSION, "Apple version mismatch")
+            build = plistlib.loads((ROOT / "apps/macos/Info.plist").read_bytes())["CFBundleVersion"]
+            check(info["CFBundleVersion"] == build, "Apple build number mismatch")
+            if kind == "macos":
+                check(z.read(root + "Resources/Remote.icns") == (ROOT / "ui/icon.icns").read_bytes(),
+                      "Outdated macOS icon")
             exe = root + ("MacOS/" if kind == "macos" else "") + "Remote"
             check_apple(z.read(exe))
             check(z.getinfo(exe).external_attr >> 16 & 0o111, "Lost executable bit")
@@ -126,6 +166,7 @@ def check_app(path, kind):
                 check_apple(z.read(root + "PlugIns/Broadcast.appex/Broadcast"))
                 ext = plistlib.loads(z.read(root + "PlugIns/Broadcast.appex/Info.plist"))
                 check(ext["CFBundleShortVersionString"] == APPLE_VERSION and
+                      ext["CFBundleVersion"] == build and
                       ext["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".broadcast",
                       "Mismatched iOS extension")
             assets = root + ("Resources/ui/" if kind == "macos" else "ui/")
@@ -138,6 +179,7 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--trusted-key", required=True, type=Path)
     parser.add_argument("--write-checksums", action="store_true")
+    parser.add_argument("--pack-icons", action="store_true", help="Create Remote-icons.zip from this checkout")
     args = parser.parse_args()
     folder = args.directory
     pub = args.trusted_key.read_bytes()
@@ -150,8 +192,9 @@ def main():
     }
     services = {f"remote-server-{VERSION}-{p}.reign": p for p in PLATFORMS}
     names = set(apps) | set(services) | {
-        "publisher.pub", "LICENSE.txt", "ROUTE-EXCEPTION.txt", "BINARY-LICENSE.txt", "THIRD-PARTY-NOTICES.txt",
+        ICONSET, "publisher.pub", "LICENSE.txt", "ROUTE-EXCEPTION.txt", "BINARY-LICENSE.txt", "THIRD-PARTY-NOTICES.txt",
     }
+    check_icons(folder / ICONSET, args.pack_icons)
     check({p.name for p in folder.iterdir()} - {"SHA256SUMS"} == names, "Wrong release file set")
     for name in names | {"SHA256SUMS"}:
         check(not (folder / name).is_symlink(), name)

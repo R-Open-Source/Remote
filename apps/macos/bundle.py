@@ -34,7 +34,7 @@ def build(bundle, library, check_ui):
     executable.parent.mkdir(parents=True)
     resources = bundle / "Contents/Resources"
     (resources / "ui").mkdir(parents=True)
-    for asset in ("index.html", "styles.css", "app.js"):
+    for asset in ("index.html", "styles.css", "app.js", "icon.png"):
         shutil.copyfile(Path("ui") / asset, resources / "ui" / asset)
     plist = bundle / "Contents/Info.plist"
     shutil.copyfile("apps/macos/Info.plist", plist)

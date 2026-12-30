@@ -36,7 +36,7 @@ for symbol in start poll command free frame; do
     grep -qx "remote_$symbol" "$jni/../exports.txt" || { echo "Missing remote_$symbol" >&2; exit 1; }
 done
 cp "$binary" "$jni/"
-for asset in index.html app.js styles.css; do test -s "ui/$asset"; done
+for asset in index.html app.js styles.css icon.png; do test -s "ui/$asset"; done
 
 gradle="${GRADLE:-gradle}"
 if ! command -v "$gradle" >/dev/null; then
@@ -53,7 +53,7 @@ unzip -Z1 "$apk" > "$app/app/build/files.txt"
 for entry in lib/arm64-v8a/{libremote_core,libjnidispatch}.so; do
     grep -Fxq "$entry" "$app/app/build/files.txt" || { echo "Missing $entry" >&2; exit 1; }
 done
-for asset in index.html app.js styles.css; do
+for asset in index.html app.js styles.css icon.png; do
     unzip -p "$apk" "assets/$asset" | cmp - "ui/$asset"
 done
 mkdir -p "$root/dist"

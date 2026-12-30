@@ -132,7 +132,7 @@ label { display: block; color: #213854; margin-bottom: 8px; font-size: 14px; fon
   #setup { grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-items: start }
   header { padding-top: calc(19px + var(--top)) }
   .brand { font-size: 21px }
-  .brand svg { width: 30px; height: 30px }
+  .brand img { width: 32px; height: 32px }
   .device { font-size: 13px }
   .scene { padding: calc(52px + var(--top)) 0 8px }
   .art { width: min(85%, 35vh, 350px) }
@@ -167,7 +167,7 @@ label { display: block; color: #213854; margin-bottom: 8px; font-size: 14px; fon
   header { align-items: start; flex-direction: column; gap: 9px; padding-top: calc(16px + var(--top)) }
   .device { margin-left: 2px; font-size: 12px }
   .brand { font-size: 22px }
-  .brand svg { width: 30px; height: 30px }
+  .brand img { width: 32px; height: 32px }
   #panel { padding-top: calc(16px + var(--top)) }
   #panel h1 { font-size: 24px }
   #panel p { font-size: 14px; margin-top: 8px; line-height: 1.5 }

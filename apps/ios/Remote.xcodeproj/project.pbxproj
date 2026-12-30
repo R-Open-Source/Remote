@@ -55,7 +55,7 @@
         B00000000000000000000002 = {isa = PBXGroup; children = (F10000000000000000000001, F10000000000000000000002, F10000000000000000000003, F10000000000000000000004, F10000000000000000000005, F10000000000000000000006); path = App; sourceTree = "<group>"; };
         B00000000000000000000003 = {isa = PBXGroup; children = (F20000000000000000000001, F20000000000000000000002); path = Broadcast; sourceTree = "<group>"; };
         B00000000000000000000004 = {isa = PBXGroup; children = (F30000000000000000000001, F30000000000000000000002, F30000000000000000000003, F30000000000000000000004); path = Shared; sourceTree = "<group>"; };
-        B00000000000000000000005 = {isa = PBXGroup; children = (F40000000000000000000001, F40000000000000000000002, F40000000000000000000003); path = ../../ui; sourceTree = "<group>"; };
+        B00000000000000000000005 = {isa = PBXGroup; children = (F40000000000000000000001, F40000000000000000000002, F40000000000000000000003, F40000000000000000000004); path = ../../ui; sourceTree = "<group>"; };
         F00000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Remote.app; sourceTree = BUILT_PRODUCTS_DIR; };
         F00000000000000000000002 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Broadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
         F00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Remote.xcconfig; sourceTree = "<group>"; };
@@ -74,12 +74,13 @@
         F40000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = text.html; path = index.html; sourceTree = "<group>"; };
         F40000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = app.js; sourceTree = "<group>"; };
         F40000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.css; path = styles.css; sourceTree = "<group>"; };
+        F40000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = image.png; path = icon.png; sourceTree = "<group>"; };
 
 /* Build phases */
         D00000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (E10000000000000000000001, E10000000000000000000002, E10000000000000000000003, E10000000000000000000004, E30000000000000000000001, E30000000000000000000002, E30000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
         D00000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         D00000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (E10000000000000000000005); runOnlyForDeploymentPostprocessing = 0; };
-        D00000000000000000000004 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ui; dstSubfolderSpec = 7; files = (E40000000000000000000001, E40000000000000000000002, E40000000000000000000003); name = "Bundle local UI"; runOnlyForDeploymentPostprocessing = 0; };
+        D00000000000000000000004 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ui; dstSubfolderSpec = 7; files = (E40000000000000000000001, E40000000000000000000002, E40000000000000000000003, E40000000000000000000004); name = "Bundle local UI"; runOnlyForDeploymentPostprocessing = 0; };
         D00000000000000000000005 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (E00000000000000000000002); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
         D00000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (E20000000000000000000001, E30000000000000000000004, E30000000000000000000005, E30000000000000000000006); runOnlyForDeploymentPostprocessing = 0; };
         D00000000000000000000007 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -99,6 +100,7 @@
         E40000000000000000000001 = {isa = PBXBuildFile; fileRef = F40000000000000000000001; };
         E40000000000000000000002 = {isa = PBXBuildFile; fileRef = F40000000000000000000002; };
         E40000000000000000000003 = {isa = PBXBuildFile; fileRef = F40000000000000000000003; };
+        E40000000000000000000004 = {isa = PBXBuildFile; fileRef = F40000000000000000000004; };
 
 /* Configurations */
         C00000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000001, C10000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

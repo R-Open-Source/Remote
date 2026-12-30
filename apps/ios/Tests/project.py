@@ -36,7 +36,7 @@ for target, folder in zip(root["targets"], ["App", "Broadcast"]):
     info = plistlib.loads((Path(folder) / "Info.plist").read_bytes())
     assert info["RemoteAppGroup"] == "group.$(REMOTE_BUNDLE_ID)"
     if folder == "App":
-        assert names.issuperset({"styles.css", "index.html", "app.js", "Broadcast.appex", "Assets.xcassets"})
+        assert names.issuperset({"styles.css", "index.html", "app.js", "icon.png", "Broadcast.appex", "Assets.xcassets"})
         assert "screen-capture" in info["UIBackgroundModes"]
     else:
         assert info["NSExtension"]["NSExtensionPrincipalClass"].endswith(".SampleHandler")

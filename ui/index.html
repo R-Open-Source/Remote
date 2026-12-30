@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Remote</title>
   <link rel="stylesheet" href="styles.css">
@@ -29,12 +29,7 @@
   <main id="setup" data-phase="offline">
     <header>
       <div class="brand">
-        <svg width="36" height="36" viewBox="0 0 128 128" aria-hidden="true">
-          <defs><linearGradient id="blue" x1="0" y1="0" x2=".84" y2="1"><stop stop-color="#409eff"/><stop offset=".64" stop-color="#1663ed"/><stop offset="1" stop-color="#1447cb"/></linearGradient></defs>
-          <rect x="1" y="1" width="126" height="126" rx="30" fill="url(#blue)"/>
-          <path d="M52 87H32a10 10 0 0 1-10-10V39a10 10 0 0 1 10-10h62a10 10 0 0 1 10 10v18" fill="none" stroke="white" stroke-width="10" stroke-linecap="round"/>
-          <path d="M50 58a5 5 0 0 1 6-6l45 15c5 1.7 5.1 7.5.5 9.4L89 81l15 15a6.7 6.7 0 0 1-9.5 9.5L79 90l-4.6 12.5c-1.7 4.7-7.9 4.5-9.4-.2Z" fill="#aeffeb"/>
-        </svg>Remote
+        <img src="icon.png" width="40" height="40" alt="">Remote
       </div>
       <div class="device"><svg class="ic" aria-hidden="true"><use id="localIcon" href="#screen"/></svg><span id="localName">本机</span></div>
     </header>

@@ -450,7 +450,7 @@ def main():
                 managed.exercise(
                     admin,
                     csrf,
-                    bool(older),
+                    older,
                     configure,
                     data_fields,
                     not args.service_only,

@@ -1,7 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp"
     android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#154BC0" android:pathData="M3,11Q3,3 11,3H37Q45,3 45,11V37Q45,45 37,45H11Q3,45 3,37Z"/>
-    <path android:strokeWidth="3" android:strokeColor="#FFFFFF" android:strokeLineJoin="round"
+    <!-- Android tints the notification icon from its alpha mask. -->
+    <path android:strokeWidth="3.5" android:strokeColor="#FFFFFF" android:strokeLineJoin="round"
         android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M18,30H11V13H37V21M13,35H19M25,24L36,28L31,30L29,35ZM31,30L36,36"/>
+        android:pathData="M27,33H9Q4,33 4,28V13Q4,8 9,8H39Q44,8 44,13V23M20,33V40M13,40H27"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M28,22Q25,21 26,24L32,41Q33,44 34.5,41L37,35Q37.5,34 39,33.5L44,31Q47,29.5 44,28Z"/>
 </vector>

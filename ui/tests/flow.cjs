@@ -39,6 +39,10 @@ async function run(browser, platform, width, height) {
   assert.deepEqual(await events(), [{ type: "ready" }]);
   await state("offline");
   assert(await page.locator("#offline").isVisible());
+  const logo = page.locator(".brand img");
+  assert(await logo.isVisible());
+  assert(await logo.evaluate(img => img.complete && img.naturalWidth >= img.width &&
+    img.naturalWidth === img.naturalHeight));
   assert.equal(await page.inputValue("#issuer"), mobile ? "" : "http://localhost:8780");
   if (process.env.PREVIEWS && (platform === "macOS" || platform === "iOS")) {
     mkdirSync(previewDir, { recursive: true });

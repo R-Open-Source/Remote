@@ -1,28 +1,36 @@
 #!/usr/bin/env swift
-// Run `swift scripts/icons.swift` on macOS to rebuild launchers from ui/icon.svg.
+// Run `swift scripts/icons.swift` on macOS to rebuild all icons from the full-bleed artwork.
 // The macOS asset is inset for the Dock. iOS applies its own corner mask.
-import AppKit
+import CoreGraphics
+import Foundation
 import ImageIO
 
 let files = FileManager.default
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let svg = try String(contentsOf: root.appendingPathComponent("ui/icon.svg"), encoding: .utf8)
-let fullBleed = svg.replacingOccurrences(
-    of: #"x="1" y="1" width="126" height="126" rx="30""#,
-    with: #"width="128" height="128""#)
-precondition(fullBleed != svg, "Update the iOS background rectangle to match ui/icon.svg.")
+let artworkURL = root.appendingPathComponent("assets/remote-icon.png")
+guard let source = CGImageSourceCreateWithURL(artworkURL as CFURL, nil),
+      let artwork = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      artwork.width == artwork.height, artwork.width >= 1024,
+      [.none, .noneSkipFirst, .noneSkipLast].contains(artwork.alphaInfo)
+else {
+    FileHandle.standardError.write(Data("Expected an opaque square PNG of at least 1024 px at \(artworkURL.path)\n".utf8))
+    exit(1)
+}
 
 func png(_ pixels: Int, opaque: Bool = false, inset: CGFloat = 0) -> Data {
-    let image = NSImage(data: Data((opaque ? fullBleed : svg).utf8))!
     let alpha: CGImageAlphaInfo = opaque ? .noneSkipLast : .premultipliedLast
     let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
                             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: alpha.rawValue)!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-    let box = CGRect(x: 0, y: 0, width: pixels, height: pixels)
-    image.draw(in: box.insetBy(dx: (box.width * inset).rounded(), dy: (box.height * inset).rounded()))
-    NSGraphicsContext.restoreGraphicsState()
+    let pad = (CGFloat(pixels) * inset).rounded()
+    let box = CGRect(x: 0, y: 0, width: pixels, height: pixels).insetBy(dx: pad, dy: pad)
+    if !opaque {
+        let radius = box.width * 0.225
+        context.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.clip()
+    }
+    context.interpolationQuality = .high
+    context.draw(artwork, in: box)
 
     let bytes = NSMutableData()
     let destination = CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil)!
@@ -37,6 +45,7 @@ func write(_ bytes: Data, to path: String) throws {
     try bytes.write(to: url, options: .atomic)
 }
 
+try write(png(144), to: "ui/icon.png")
 try write(png(1024, opaque: true), to: "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
 for (density, pixels) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)] {
     try write(png(pixels), to: "apps/android/app/src/main/res/mipmap-\(density)/ic_launcher.png")

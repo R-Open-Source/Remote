@@ -1,4 +1,4 @@
-# <img src="ui/icon.svg" width="38" height="38" alt="" align="center"> Remote
+# <img src="ui/icon.png" width="40" height="40" alt="" align="center"> Remote
 
 Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生成一次性共享码，双方核对设备指纹后，由被控端决定这次只共享画面，还是允许操作和打开 Rift。每次连接都需要本机确认。
 
@@ -6,26 +6,28 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 
 ![Remote 桌面端登录界面](docs/screenshots/desktop.png)
 
-## 0.2.0-pre.1 预发布版
+## 0.2.0-pre.2 预发布版
+
+本版更新了四端应用图标和登录页标识。[下载图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-icons.zip)可单独获取 PNG 原稿、ICNS、ICO、移动端切图及生成脚本。已使用 0.2.0-pre.1 服务端的用户可直接更新客户端。
 
 | 设备 | 作为主控端 | 作为被控端 | 客户端 |
 | --- | --- | --- | --- |
-| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [下载并解压 Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
-| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [解压后运行 Remote.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
-| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
-| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
+| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [下载并解压 Remote.app](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
+| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [解压后运行 Remote.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
+| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
+| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [未签名应用](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-iOS-arm64-unsigned.zip) · [签名与构建](apps/ios/README.md) |
 
 iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。预发布 ZIP 是未签名设备构建，不能直接安装。iOS 17–26 使用 ReplayKit 广播扩展。源码另有 iOS 27 的 ScreenCaptureKit 分支，需使用 iOS 27 SDK 和 Swift 6.4 或更新版本重新构建。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
 ## 在 Reign 后台安装或更新
 
 1. 先安装或升级到 [Reign v0.4.0-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.4.0-pre.1) 或兼容新版。Remote 客户端和服务端固定使用该标签的两个 SDK，服务包遵循[统一接入规范 v2](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/integration.md)。默认私有部署只对外提供 Route 服务，两台设备都需要能访问 Reign 的 Route 入口。
-2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/remote-server-0.2.0-pre.1-macos-arm64.reign)。
+2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/remote-server-0.2.0-pre.2-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/remote-server-0.2.0-pre.2-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/remote-server-0.2.0-pre.2-macos-arm64.reign)。
 3. 核对 Remote、版本与权限，批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
 
 从 Remote 0.1.1 更新时可以沿用原发布者公钥和 OAuth 授权。Reign 会在迁移前创建备份。请在无人共享时更新，重启或切换实例会结束现有会话。配置、日志、审计、备份和恢复见[服务管理](server/README.md)。
 
-Remote 0.2.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
+Remote 0.2.0-pre.2 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
 
 ## 登录与授权
 
@@ -71,7 +73,7 @@ cargo test --locked --workspace
 ./apps/android/build.sh
 ```
 
-[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证双向 P2P、双 NAT 下的 UDP 打洞和丢包、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.1/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
+[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证双向 P2P、双 NAT 下的 UDP 打洞和丢包、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
 
 ## 许可
 

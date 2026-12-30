@@ -4,7 +4,7 @@ plugins {
 }
 
 val uiAssets = tasks.register<Sync>("copyRemoteUi") {
-    from("../../../ui") { include("index.html", "app.js", "styles.css", "icon.svg") }
+    from("../../../ui") { include("index.html", "app.js", "styles.css", "icon.png") }
     into(layout.buildDirectory.dir("generated/web"))
 }
 
@@ -15,8 +15,8 @@ android {
         applicationId = namespace
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0-pre.1"
+        versionCode = 4
+        versionName = "0.2.0-pre.2"
         ndk { abiFilters.add("arm64-v8a") }
     }
     compileOptions {

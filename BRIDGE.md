@@ -1,6 +1,6 @@
 # Remote 原生界面约定
 
-每端只加载本地 ui/index.html、ui/app.js、ui/styles.css，无第三方资源。禁止外部导航和 iframe。原生启动 remote_start，页面 ready 后主线程每 16–32ms 调 remote_poll 循环取事件，每次最多 12 个，字符串用 remote_free 释放。只向本地页面派发 window.remoteEvent(JSON对象)，安全序列化。页面发命令使用 window.webkit.messageHandlers.remote.postMessage(JSON.stringify(cmd))、window.RemoteNative.postMessage(JSON.stringify(cmd)) 或 window.chrome.webview.postMessage(JSON.stringify(cmd))。JS 启动后发 {type:"ready"}。原生先等待此消息再开始 poll。原生响应以下特别事件，其余直接派发。不要打印 JSON 或令牌。
+每端只加载本地 ui/index.html、ui/app.js、ui/styles.css、ui/icon.png，无第三方资源。禁止外部导航和 iframe。原生启动 remote_start，页面 ready 后主线程每 16–32ms 调 remote_poll 循环取事件，每次最多 12 个，字符串用 remote_free 释放。只向本地页面派发 window.remoteEvent(JSON对象)，安全序列化。页面发命令使用 window.webkit.messageHandlers.remote.postMessage(JSON.stringify(cmd))、window.RemoteNative.postMessage(JSON.stringify(cmd)) 或 window.chrome.webview.postMessage(JSON.stringify(cmd))。JS 启动后发 {type:"ready"}。原生先等待此消息再开始 poll。原生响应以下特别事件，其余直接派发。不要打印 JSON 或令牌。
 
 - {type:"openUrl",url} 仅由 Rust 生成，原生用系统浏览器打开 Reign OAuth，不能接受 JS 的 openUrl 命令。
 - {type:"capture",control:bool} Android 原生启动 MediaProjection + 前台服务与可选无障碍权限，iOS ReplayKit 扩展开始交付画面。此时才允许系统截屏。原生传 JPEG 到 remote_frame，控制只在当前会话内有效。没权限、系统终止时发送 {type:"captureError",message} 给 Rust。

@@ -10,7 +10,7 @@ internal static class LocalPage
     private const string Headers =
         "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
         "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; " +
-        "img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+        "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
     public static async Task Configure(CoreWebView2 web, bool smoke)
     {
@@ -52,7 +52,7 @@ internal static class LocalPage
                 Index => "text/html; charset=utf-8",
                 Prefix + "styles.css" => "text/css; charset=utf-8",
                 Prefix + "app.js" => "text/javascript; charset=utf-8",
-                Prefix + "icon.svg" => "image/svg+xml",
+                Prefix + "icon.png" => "image/png",
                 _ => null
             };
             var content = request.Method == "GET" && type != null
@@ -66,8 +66,10 @@ internal static class LocalPage
         // Only the trusted document receives events. No application data is compiled as JS.
         var acknowledge = smoke
             ? """
-              if (e.data.type === 'state' && e.data.phase === 'offline' && e.data.platform === 'Windows')
-                window.chrome.webview.postMessage('smoke:ready');
+              if (e.data.type === 'state' && e.data.phase === 'offline' && e.data.platform === 'Windows') {
+                document.querySelector('.brand img').decode().then(() =>
+                  window.chrome.webview.postMessage('smoke:ready'));
+              }
               """
             : "";
         await web.AddScriptToExecuteOnDocumentCreatedAsync($$"""

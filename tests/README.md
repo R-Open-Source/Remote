@@ -34,14 +34,14 @@ python3 -B tests/reign.py --with-bridge --portal
 
 测试升级时，可以在上述命令后追加 `--upgrade-from /path/to/previous-release`。两个目录都要包含各自的包和同一发布者的 `publisher.pub`。脚本先安装旧版本、签发授权，再升级并检查新服务代次和原有授权，最后按同样的流程检查连接与撤销。不要指定不受信任的目录。
 
-以下命令从本地可信的发布包目录测试升级和恢复，旧目录包含 0.1.1 对应平台的包及原公钥。
+以下命令从本地可信的发布包目录测试升级和恢复，旧目录包含 0.1.1 或 0.2.0-pre.1 对应平台的包及原公钥。仅从 v1 清单升级时检查迁移前的恢复点。
 
 ```sh
 python3 -B tests/reign.py --portal --with-bridge --nat --managed \
   --upgrade-from /path/to/previous-release --package-dir dist
 ```
 
-签名前可用 `--previous-sample /path/to/remote-server-0.1.1-linux-amd64.reign` 替换两个目录参数，并按测试机替换架构。脚本会先匹配已知 SHA-256，再用同一临时密钥封装旧样本和新程序。GitHub Actions 的 `linux-published` 则直接验证两个架构的原始预发布签名包。
+签名前可用 `--previous-sample /path/to/remote-server-0.1.1-linux-amd64.reign` 替换两个目录参数，并按测试机替换架构。脚本会先匹配已知 SHA-256，再用同一临时密钥封装旧样本和新程序。GitHub Actions 的 `linux-published` 则在两种架构上分别以 0.1.1 和 0.2.0-pre.1 为起点，直接验证公开签名包。
 
 ## 0.2.0-pre.1 预发布验收
 

@@ -26,6 +26,8 @@ class BoundariesTest {
         assertTrue(Boundaries.allowCommand("input"))
         assertTrue(Boundaries.allowCommand("stop"))
         assertEquals("app.js", Boundaries.asset(Boundaries.home + "app.js"))
+        assertEquals("icon.png", Boundaries.asset(Boundaries.home + "icon.png"))
+        assertNull(Boundaries.asset(Boundaries.home + "icon.svg"))
         for (url in listOf("app.js", "file:///app.js", "https://other.example/app.js",
             Boundaries.home + "../app.js", Boundaries.home + "link")) {
             assertNull(Boundaries.asset(url))
