@@ -17,16 +17,63 @@ else {
     exit(1)
 }
 
-func png(_ pixels: Int, opaque: Bool = false, inset: CGFloat = 0) -> Data {
+enum Layout { case rounded, fullBleed, adaptive }
+
+// The Android launcher animates the foreground and background separately.
+// Trace the outer screen, hair tuft and stand in the master artwork's 1254-unit
+// coordinate space. Update this cut line if the illustration changes.
+func androidForeground(in box: CGRect) -> CGPath {
+    let outline = CGMutablePath()
+    func line(_ x: CGFloat, _ y: CGFloat) { outline.addLine(to: CGPoint(x: x, y: y)) }
+    func curve(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+        outline.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: a, y: b), control2: CGPoint(x: c, y: d))
+    }
+    outline.move(to: CGPoint(x: 168, y: 185))
+    line(298, 185)
+    curve(360, 145, 448, 136, 503, 152)
+    curve(462, 123, 408, 117, 356, 139)
+    curve(413, 102, 497, 101, 556, 156)
+    curve(581, 162, 604, 172, 623, 185)
+    line(1083, 185)
+    curve(1148, 185, 1200, 237, 1200, 302)
+    line(1200, 787)
+    curve(1200, 852, 1148, 904, 1083, 904)
+    line(708, 904)
+    line(728, 972)
+    line(815, 972)
+    curve(851, 972, 851, 1026, 815, 1026)
+    line(423, 1026)
+    curve(387, 1026, 387, 972, 423, 972)
+    line(514, 972)
+    line(532, 904)
+    line(168, 904)
+    curve(104, 904, 52, 852, 52, 787)
+    line(52, 302)
+    curve(52, 237, 104, 185, 168, 185)
+    outline.closeSubpath()
+    var mapping = CGAffineTransform(translationX: box.minX, y: box.maxY)
+        .scaledBy(x: box.width / 1254, y: -box.height / 1254)
+    return outline.copy(using: &mapping)!
+}
+
+func png(_ pixels: Int, layout: Layout = .rounded, inset: CGFloat = 0) -> Data {
+    let opaque = layout == .fullBleed
     let alpha: CGImageAlphaInfo = opaque ? .noneSkipLast : .premultipliedLast
     let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
                             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: alpha.rawValue)!
     let pad = (CGFloat(pixels) * inset).rounded()
-    let box = CGRect(x: 0, y: 0, width: pixels, height: pixels).insetBy(dx: pad, dy: pad)
-    if !opaque {
+    let canvas = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+    var box = canvas.insetBy(dx: pad, dy: pad)
+    if layout == .rounded {
         let radius = box.width * 0.225
         context.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.clip()
+    } else if layout == .adaptive {
+        // Centre the monitor (including its stand) in the 66 dp safe zone.
+        let dp = canvas.width / 108
+        box = canvas.insetBy(dx: 23 * dp, dy: 23 * dp).offsetBy(dx: 0, dy: -3 * dp)
+        context.addPath(androidForeground(in: box))
         context.clip()
     }
     context.interpolationQuality = .high
@@ -46,7 +93,8 @@ func write(_ bytes: Data, to path: String) throws {
 }
 
 try write(png(144), to: "ui/icon.png")
-try write(png(1024, opaque: true), to: "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+try write(png(1024, layout: .fullBleed), to: "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+try write(png(432, layout: .adaptive), to: "apps/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png")
 for (density, pixels) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)] {
     try write(png(pixels), to: "apps/android/app/src/main/res/mipmap-\(density)/ic_launcher.png")
 }

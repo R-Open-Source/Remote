@@ -13,6 +13,7 @@ Remote 使用 Rust 2024 edition。0.2.0-pre.2 使用 Rust 1.100.1 验证。需�
 ## 打包
 
 - 桌面和移动客户端的本地资源来自 `ui/`。图标原稿为 [assets/remote-icon.png](../assets/remote-icon.png)，使用至少 1024 × 1024 的不透明方形 PNG。在 macOS 运行 `swift scripts/icons.swift` 可重新生成登录页标识和各端应用图标。常规构建直接使用仓库中的图标。
+- Android 还会生成单独的自适应图标前景，系统按启动器的形状裁切。更换构图时同步调整 `scripts/icons.swift` 里的 `androidForeground` 轮廓和 `ic_launcher_background.xml` 的背景色。
 - macOS 应用使用本地签名，未进行 Apple 公证。Windows ZIP 解压后运行 `Remote.exe`，需要 WebView2。Android 开发包使用调试签名。
 - iPhone 和 iPad 分为主应用与广播扩展两个签名目标。未签名构建用于验证工程，真机安装请使用自己的证书和 App Group。
 - [Reign 服务打包](../server/PACKAGING.md)在可信签名机完成。签名私钥不进入仓库、CI 或 GitHub Release。安装端只接收受管服务包及发布者公钥。

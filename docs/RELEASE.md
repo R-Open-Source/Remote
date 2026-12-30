@@ -2,7 +2,7 @@
 
 这次更新统一了桌面与移动端的应用图标和登录页标识。新版图标使用蓝紫色屏幕和薄荷色指针。客户端使用随包提供的本地图片，离线也能显示。
 
-- [下载图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-icons.zip)可获取高清 PNG、macOS ICNS、Windows 多尺寸 ICO、Android 五种屏幕密度的图标、通知图标、iOS 应用图标和生成脚本。
+- [下载图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.2.0-pre.2/Remote-icons.zip)可获取高清 PNG、macOS ICNS、Windows 多尺寸 ICO、Android 自适应图标、五种屏幕密度的切图、通知图标、iOS 应用图标和生成脚本。
 - 已使用 Remote 0.2.0-pre.1 服务包的用户可直接更新客户端。此次没有变更协议、数据库结构、OAuth 授权范围或发布者公钥。
 - Android 版本号和 Apple 构建号均升至 4，Apple 系统版本显示为 0.2.0。各平台的安装与签名要求见下表。
 

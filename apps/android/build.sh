@@ -53,6 +53,9 @@ unzip -Z1 "$apk" > "$app/app/build/files.txt"
 for entry in lib/arm64-v8a/{libremote_core,libjnidispatch}.so; do
     grep -Fxq "$entry" "$app/app/build/files.txt" || { echo "Missing $entry" >&2; exit 1; }
 done
+for entry in res/mipmap-anydpi-v26/ic_launcher.xml res/drawable/ic_launcher_background.xml res/drawable-nodpi-v4/ic_launcher_foreground.png; do
+    grep -Fxq "$entry" "$app/app/build/files.txt" || { echo "Missing $entry" >&2; exit 1; }
+done
 for asset in index.html app.js styles.css icon.png; do
     unzip -p "$apk" "assets/$asset" | cmp - "ui/$asset"
 done

@@ -26,6 +26,9 @@ ICONS = (
     "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
     "apps/ios/App/Assets.xcassets/AppIcon.appiconset/Contents.json",
     "apps/android/app/src/main/res/drawable/ic_remote.xml",
+    "apps/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "apps/android/app/src/main/res/drawable/ic_launcher_background.xml",
+    "apps/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png",
     *(f"apps/android/app/src/main/res/mipmap-{d}/ic_launcher.png"
       for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
     "scripts/icons.swift",
@@ -144,11 +147,15 @@ def check_app(path, kind):
             native = z.read("lib/arm64-v8a/libremote_core.so")
             check(native.startswith(b"\x7fELF") and native[18:20] == b"\xb7\0", "Expected Android ARM64")
             z.getinfo("lib/arm64-v8a/libjnidispatch.so")
-            for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
-                resource = f"res/mipmap-{density}-v4/ic_launcher.png"
-                with_icon = z.read(resource)
-                original = ROOT / "apps/android/app/src/main" / resource.replace("-v4/", "/")
-                check(with_icon[16:24] == original.read_bytes()[16:24], f"Invalid {density} icon size")
+            z.getinfo("res/mipmap-anydpi-v26/ic_launcher.xml")
+            z.getinfo("res/drawable/ic_launcher_background.xml")
+            # The debug APK keeps the original PNG bytes. Android's resource
+            # compiler adds a v4 qualifier to density-specific directories.
+            for name in ICONS:
+                if name.startswith("apps/android/") and name.endswith(".png"):
+                    resource = Path(name).relative_to("apps/android/app/src/main")
+                    packed = f"{resource.parent.as_posix()}-v4/{resource.name}"
+                    check(z.read(packed) == (ROOT / name).read_bytes(), f"Outdated {packed}")
             assets = "assets/"
         else:
             root = "Remote.app/" + ("Contents/" if kind == "macos" else "")
