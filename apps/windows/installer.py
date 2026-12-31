@@ -148,6 +148,19 @@ def check_install(setup, payload, version, work):
             cwd=app,
             env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(work / language)),
         )
+        # The browser process closes asynchronously after WinForms exits.
+        # Only remove the temporary profile belonging to this smoke launch.
+        profile = work / language
+        for attempt in range(60):
+            if not profile.exists():
+                break
+            try:
+                shutil.rmtree(profile)
+                break
+            except PermissionError:
+                if attempt == 59:
+                    raise
+                time.sleep(0.25)
         if language == "zh_CN":
             marker.write_text("keep")
         require(marker.read_text() == "keep", "Reinstall removed user data")
