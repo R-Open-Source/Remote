@@ -2,12 +2,6 @@ import UIKit
 
 @main
 final class RemoteApp: UIResponder, UIApplicationDelegate {
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        Bridge.start()
-        return true
-    }
-
     func applicationWillTerminate(_ application: UIApplication) { Bridge.stop() }
 }
 

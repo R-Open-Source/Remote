@@ -5,6 +5,13 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                                   WKScriptMessageHandler {
     private let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ui")!.absoluteURL.standardizedFileURL
     private var web: WKWebView!
+    private var started = false
+    private var closed = false
+    private let startup = UIStackView()
+    private let progress = UIActivityIndicatorView(style: .medium)
+    private let startupLabel = UILabel()
+    private let retry = UIButton(type: .system)
+    private var loadTimer: Timer?
     private var poll: Timer?
     private var sendingFrame = false
     private var pendingFrame: Message?
@@ -17,8 +24,53 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
     private var fingerprint: String?
     private weak var sheet: BroadcastSheet?
 
+    private func traceLaunch(_ stage: StaticString) {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--check-ui") {
+            NSLog("RemoteLaunch: %@", String(describing: stage))
+        }
+        #endif
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        startup.axis = .vertical
+        startup.alignment = .center
+        startup.spacing = 12
+        startup.translatesAutoresizingMaskIntoConstraints = false
+        startupLabel.font = .preferredFont(forTextStyle: .body)
+        startupLabel.textColor = .secondaryLabel
+        startupLabel.numberOfLines = 0
+        startupLabel.textAlignment = .center
+        retry.setTitle("重新加载", for: .normal)
+        retry.addTarget(self, action: #selector(loadPage), for: .touchUpInside)
+        [progress, startupLabel, retry].forEach { startup.addArrangedSubview($0) }
+        view.addSubview(startup)
+        NSLayoutConstraint.activate([
+            startup.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            startup.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            startup.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.85)
+        ])
+        showProgress()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !started, !closed else { return }
+        started = true
+        traceLaunch("first frame")
+        // Render UIKit before opening the shared container, starting Tokio
+        // or asking WebKit to create its content process.
+        Task { [weak self] in
+            await Task.detached(priority: .userInitiated) { Bridge.start() }.value
+            guard let self, !self.closed else { return }
+            self.installPage()
+        }
+    }
+
+    private func installPage() {
+        traceLaunch("native core started")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "remote")
@@ -27,8 +79,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         web.navigationDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false
-        view.backgroundColor = .systemBackground
-        view.addSubview(web)
+        view.insertSubview(web, belowSubview: startup)
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             web.topAnchor.constraint(equalTo: area.topAnchor),
@@ -39,8 +90,38 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         loadPage()
     }
 
-    private func loadPage() {
+    private func showProgress() {
+        startup.isHidden = false
+        startupLabel.text = "正在打开 Remote…"
+        progress.startAnimating()
+        retry.isHidden = true
+    }
+
+    @objc private func loadPage() {
+        guard !closed else { return }
+        showProgress()
+        loadTimer?.invalidate()
+        loadTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.loadFailed() }
+        }
+        traceLaunch("loading local page")
         web.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
+    }
+
+    private func loadFailed() {
+        guard !closed, !startup.isHidden else { return }
+        loadTimer?.invalidate()
+        progress.stopAnimating()
+        startupLabel.text = "未能加载本机登录界面"
+        retry.isHidden = false
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadFailed()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadFailed()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -58,6 +139,8 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
     }
 
     func close() {
+        closed = true
+        loadTimer?.invalidate()
         stop()
         poll?.invalidate()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "remote")
@@ -82,6 +165,10 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
               let type = command["type"] as? String else { return }
         switch type {
         case "ready":
+            traceLaunch("local bridge ready")
+            loadTimer?.invalidate()
+            progress.stopAnimating()
+            startup.isHidden = true
             if poll == nil {
                 let timer = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.tick() }
@@ -149,6 +236,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         // Only the simulator smoke launch writes a fixed, non-sensitive marker.
         if ProcessInfo.processInfo.arguments.contains("--check-ui"),
            payload["phase"] as? String == "offline" {
+            traceLaunch("received offline state")
             web.callAsyncJavaScript("""
                 window.remoteEvent(payload);
                 const logo = document.querySelector('.brand img');
