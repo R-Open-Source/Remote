@@ -64,6 +64,30 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 
 签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
 
+## 0.3.0-pre.2 预发布验收
+
+[构建源码](https://github.com/R-Open-Source/Remote/commit/c2213a5cd8b6f23cba18a36e80666c0c1e336bae)使用 [Reign v0.5.1-pre.2](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.2)。运行环境、账号与数据库均为隔离的测试实例。
+
+### 用 Android 安装包验证免配 STUN
+
+Android 15 ARM64 模拟器从上一版 APK 覆盖安装，版本号从 5 升到 6。应用从 Reign 连接链接登录，在双方核对指纹后发起连接。Mac 上的测试对端调用实际 Remote 核心，关闭其普通直连路径，用 [NAT 测试程序](nat.py) 改写 UDP 端口。保持 `stun_server` 为空。测试对端发送预先在模拟器内采集的两帧画面，并在内存中核对来自 APK 的触控按下、抬起和主页指令。
+
+| 模拟条件 | Android 显示的路径 | 画面与输入 |
+| --- | --- | --- |
+| 双端端口转换 | P2P · QUIC · UDP 打洞 | 通过 |
+| 额外丢弃前 4 个对端探测包 | [P2P · QUIC · UDP 打洞](../docs/screenshots/remote-server-punch.png) | 通过 |
+| 封锁对端 UDP 探测 | [Relay](../docs/screenshots/remote-server-relay.png) | 通过 |
+
+三轮合计 6 次经授权的映射查询，每轮双方各一次。中继场景的模拟对等通道转发量为零。另将 Android 用作共享端，通过系统录屏授权向 Mac 发送实时只读画面。实际路径为反向 QUIC，远端主页指令未生效，本地停止后对端退出。以上只验证受控场景，公网成功率受网络环境影响。
+
+### 安装、升级和权限
+
+- [Windows 安装向导](https://github.com/R-Open-Source/Remote/actions/runs/52936854670/job/163893045488)通过中文安装、英文重装、WebView2 与原生核心启动和卸载检查。卸载后测试用用户文件仍在。
+- [macOS 系统安装包](https://github.com/R-Open-Source/Remote/actions/runs/52936854670/job/163893045449)在全新的 Apple Silicon 运行器上通过系统安装器安装并重装到应用程序目录，两轮均核对程序字节、应用签名和离线页面与原生核心的通信。
+- [iOS](https://github.com/R-Open-Source/Remote/actions/runs/52936854670/job/163893045404)通过主应用与扩展的设备构建、iPhone 17 Pro 模拟器（iOS 26.5）启动及登录页检查。核对 IPA 内的两个 arm64 可执行文件和 ZIP 中的内容一致。未做真机签名、录屏及摄像头验收。
+- [Linux amd64](https://github.com/R-Open-Source/Remote/actions/runs/52936854670/job/163893045547) 和 [Linux arm64](https://github.com/R-Open-Source/Remote/actions/runs/52936854670/job/163893045127) 分别完成 45 项集成检查。核对上传产物与原构建日志摘要，再用独立保存的发布者公钥验签并逐字节核对包内程序。
+- macOS 原生 Reign 使用真实签名包从 0.3.0-pre.1 原地更新，检查个人空间和配置保留、操作权限展示、旧授权撤销与重新登录。另验证从 0.1.1 经 0.2.0-pre.2 离线迁移、新安装、账号隔离、故障恢复、二维码和永久 ID 换端口。Remote 工作区 41 项测试全部通过，包含 PostgreSQL 和 Rift 测试。两个独立进程在同一条 P2P 连接上跨过 15 分钟的令牌有效期，两端各完成一次续期，原令牌到期后继续收到画面，退出登录后授权全部撤销。
+
 ## 0.3.0-pre.1 预发布验收
 
 [Windows x64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564240)、[Linux amd64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564291) 和 [Linux arm64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564357) 使用 [752a391](https://github.com/R-Open-Source/Remote/commit/752a391272481b8bafd4a26959375d923750fed4) 和 [Reign v0.5.1-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.1)。两个 Linux 架构分别用临时密钥验证静态程序的全新安装和分步迁移，各通过 38 项联调检查。签名前核对了程序与构建记录的摘要，签名后解包确认程序逐字节一致。

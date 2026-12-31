@@ -26,6 +26,8 @@
 
 双方确认后优先双向 QUIC 直连。需要打洞时，客户端用同一个 UDP 端口向已验证的 Reign 网关发起 Route 查询、与对端互发探测包并建立连接。Remote Server 只允许已确认的会话双方各查询一次本机映射。两端通过加密信令交换候选地址。网关或代理改写来源、NAT 按目标改变映射、UDP 受限时，可能无法打洞。两端将继续尝试 TCP + TLS 直连，最后按管理员策略使用端到端加密中继。客户端显示实际路径。
 
+Android 15 模拟器实测，使用同一个 APK 和签名服务包，保持 STUN 配置为空。[丢弃前 4 个探测包后打洞成功](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/docs/screenshots/remote-server-punch.png) · [阻断对端 UDP 后使用中继](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/docs/screenshots/remote-server-relay.png)。两种路径都校验了画面与输入。实际直连成功率取决于双方网络。
+
 [安装与使用](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/README.md) · [服务管理](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/server/README.md) · [连接协议](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/link/README.md) · [验证方法](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/tests/README.md)
 
 源码按 [AGPL-3.0-only](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/LICENSE) 发布，附 [Route 链接例外](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.2/ROUTE-EXCEPTION)。[Route SDK v1.0.0-pre.3](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.3) 的运行库条款和第三方声明随附件提供。
