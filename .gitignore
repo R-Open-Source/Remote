@@ -9,6 +9,9 @@
 *.pem
 *.key
 *.portal
+*.route-pairing.json
+*.route-mark
+trust.json
 *.jks
 *.keystore
 *.p12

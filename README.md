@@ -59,7 +59,7 @@ Remote 将已验证的服务器信息、配对密钥和目录版本保存在本�
 
 密码与账号令牌不会写入本机配对记录。应用重启后需要重新登录。在同一进程内可以连续发起多次远控，切换到 Relay 或打开 Rift 都不会重复发起登录。若退出时网络不可用，Remote 会提示远端撤销未确认，请在 Reign 检查授权。
 
-[Android 授权页](docs/screenshots/android-oauth.png) · [登录后的连接页](docs/screenshots/android-connected.png) · [反向 QUIC 直连](docs/screenshots/android-reverse.jpg) · [只读共享](docs/screenshots/android-read-only.jpg) · [中继会话](docs/screenshots/android-relay.png)
+[Android 授权页](docs/screenshots/android-oauth.png) · [登录后的连接页](docs/screenshots/android-connected.png) · [本版反向 QUIC 只读共享](docs/screenshots/reign-v3-android.jpg)
 
 ## 连接与操作
 

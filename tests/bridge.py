@@ -10,6 +10,7 @@ import time
 
 class Bridge:
     def __init__(self, library, folder, platform):
+        self.stopping = False
         lib = self.lib = ctypes.CDLL(str(library))
         lib.remote_start_at.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
         lib.remote_start_at.restype = None
@@ -22,6 +23,7 @@ class Bridge:
         lib.remote_start_at(platform.encode(), os.fsencode(folder))
 
     def command(self, kind, **values):
+        self.stopping = kind == "stop"
         self.lib.remote_command(json.dumps({"type": kind, **values}).encode())
 
     def wait(self, phase, ready=lambda _: True):
@@ -37,7 +39,12 @@ class Bridge:
                 self.lib.remote_free(ptr)
             if event["type"] == phase and phase in {"capture", "frame"}:
                 return event
-            if event["type"] == "stopCapture" and phase == "idle":
+            # A frame may already be queued when the local stop is requested.
+            if (
+                self.stopping
+                and event["type"] in {"stopCapture", "frame"}
+                and phase == "idle"
+            ):
                 continue
             assert event["type"] == "state", "Unexpected native event"
             assert not (

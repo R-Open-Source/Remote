@@ -9,6 +9,7 @@ cargo build --locked -p remote-server
 cargo build --locked -p remote-core --lib
 cargo build --locked -p remote-core --example probe
 python3 -B tests/postgres.py
+python3 -B tests/directory_move.py
 python3 -B tests/reign.py --with-bridge
 python3 -B tests/reign.py --with-bridge --portal --managed --nat
 ```
@@ -21,6 +22,7 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 - `--with-bridge` 使用原生 C 接口验证错误指纹、拒绝授权、过期请求标识、账号隔离、连续共享、原生撤销和离线与在线设备配对。独立进程重读永久 ID 和版本记录，测试 iOS 上传扩展只经私有通道收到短期授权。目录更新和撤销均通过 Reign 管理命令完成。
 - `--portal` 为管理后台和兼容性用例创建独立的临时管理入口。Remote 本身始终直连 Route，另一次测试完全不启动 Portal。
 - `tests/postgres.py` 验证并发首次输错共享码、按账号分区、计数过期、结构摘要、257 行跨批导入和最后一批失败时整个事务回滚。该测试在常规 cargo test 中标记为 ignored，脚本为其提供新建的临时库。
+- `tests/directory_move.py` 在客户端保持登录期间停止旧 Route 监听，启动同一服务的新端口，验证原端口确实已关闭。随后仅凭永久 ID 申请共享码，核对版本递增、重启后重新登录以及配对记录中没有解密后的目标地址。可指定 `--package-dir dist` 验证签名包。
 - `python3 -B tests/renew.py` 在两个独立进程运行实时续期测试，约需 16 分钟。每 15 秒检查一次合成帧，跨过 900 秒的原令牌寿命，检查两个授权各轮换一次、连接继续可用、退出后授权归零。可用 `REMOTE_TEST_LIB` 指定已构建的原生库。
 - 完整测试在同一主机运行两个 Rust 客户端，使用合成画面和输入。首轮要求实际建立 Route 点对点通道，主机需要至少一个可用的非回环网络接口。第二轮模拟直连不可用，要求建立经过 Reign 的加密 Relay。第三轮在直连期间模拟丢失数据通道，验证同一会话退到中继、静止画面恢复并接受新输入。第四轮使用桌面端和移动端的授权，核对只读中继不会传递控制输入，并保持在线超过初始的 12 秒授权租约。
 - 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
@@ -51,6 +53,14 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 两个发行目录都需要同一可信发布者的 `publisher.pub` 及对应平台的包。追加 `--from-v1 /path/to/remote-server-0.1.1-linux-amd64.reign` 可以从 v1 开始，按实际架构替换文件名。脚本在旧宿主上升级到 v2，配置策略并产生一条真实失败记录。停机后用新版迁移脚本导出原卷，执行 `import-legacy` 到新库，确认旧包被拒、原授权失效、个人空间和计数保留、旧行全部消费，再复测新服务。请勿指向真实部署目录。
 
 签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
+
+## 0.3.0-pre.1 预发布验收
+
+[构建与联调记录](https://github.com/R-Open-Source/Remote/actions/runs/52917950271)使用 [0530132](https://github.com/R-Open-Source/Remote/commit/0530132b1b8df1f320c9550c2f6972894a1f97e7) 和 [Reign v0.5.0-pre.3](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.0-pre.3)。两个 Linux 架构分别用临时密钥验证静态程序的全新安装和分步迁移。签名前核对程序与构建记录的摘要，签名后解包并与原程序逐字节比对。
+
+- 在 Reign 0.4 的独立卷上安装旧服务，产生真实的共享码错误记录和管理员配置。用新版导出工具和 `import-legacy` 迁到 PostgreSQL，验证原个人空间、记录及配置保留，旧授权失效，v3 接管后没有待处理旧行。另测 257 行跨批迁移，一条错误行会使整批回滚。
+- 在 Android 15 ARM64 模拟器上从 0.2.0-pre.2 覆盖安装。Android 通过 TCP 端口转发直连本机测试 Reign，Mac 上的 Remote 核心通过独立设备配对的永久 ID 登录。核对两端指纹并在模拟器中只允许观看，系统批准录屏后，[Mac 收到实际共享画面](../docs/screenshots/reign-v3-android.jpg)，选中的路径为反向 QUIC。远程主页操作被拒绝，在模拟器本地切换画面后接收端可以看到变化。测试使用隔离账号和模拟器，未采集个人电脑桌面。
+- 原生登录和配对测试包括错误指纹、取消、旧确认请求、刷新、撤销、离线签发、在线目录换端口及重新启动。iOS 进程间授权在独立进程中模拟，广播扩展仅收到短期访问令牌和服务器信息。未在 iOS 真机验证录屏。
 
 ## 0.2.0-pre.1 预发布验收
 

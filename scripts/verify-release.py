@@ -70,7 +70,8 @@ def inspect_files(archive):
     for name in names:
         check(not name.startswith("/") and "\\" not in name and ":" not in name and
               ".." not in Path(name).parts, name)
-        check(not name.lower().endswith((".key", ".pk8", ".p12", ".jks", ".portal", ".keystore")), name)
+        check(Path(name).name.lower() != "trust.json" and not name.lower().endswith(
+              (".key", ".pk8", ".p12", ".jks", ".portal", ".keystore", ".route-mark", ".route-pairing.json")), name)
         if not name.endswith("/"):
             data = archive.read(name)
             home = str(Path.home())
