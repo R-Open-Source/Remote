@@ -1,5 +1,7 @@
 # Remote for macOS
 
+在登录页粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
+
 在 Apple Silicon Mac 上使用 Rust、Apple Command Line Tools和 Python 3，按[构建说明](../../docs/build.md)准备 SDK。在 Remote 根目录执行以下命令。
 
 ```sh

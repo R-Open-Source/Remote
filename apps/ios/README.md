@@ -1,9 +1,11 @@
 # Remote for iPhone 和 iPad
 
-支持 iOS / iPadOS 17 及以上。进入 Remote，输入可达的 Route 地址或配对后的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
+支持 iOS / iPadOS 17 及以上。登录页支持扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
 
 - **作为主控端**，可查看对端画面，在对方允许后使用触摸、键盘和文本输入。目标桌面已安装 Rift 且允许打开终端时，可点「Rift」。
 - **作为共享端**，对方只能查看。Remote 不会在 iOS 注入系统按键或触摸，不转发相机或麦克风。请先隐藏通知及敏感内容，系统可能遮蔽受保护画面。
+
+点「扫描连接码」时主应用才申请相机权限。拒绝后可用「从图片识别」或粘贴完整链接。系统照片选择器只提供用户选择的图片，二维码由本机 Vision 识别。请核对目标和指纹后再继续。广播扩展不使用相机。
 
 ## 在 iPhone 上共享
 
@@ -24,7 +26,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 ./apps/ios/build.sh simulator
 ```
 
-Intel Mac 模拟器改用 `x86_64-apple-ios`。脚本生成 Rust 静态库及未签名应用，检查主程序、扩展和本地页面资源。真机包在 `target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app`。使用模拟器可验证界面和主控流程，系统直播及跨应用后台共享需要真机验收。
+Intel Mac 模拟器改用 `x86_64-apple-ios`。模拟器构建使用本地签名，真机包保持未签名。脚本生成 Rust 静态库，检查主程序、扩展和本地页面资源。真机包在 `target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app`。使用模拟器可验证界面和主控流程，系统直播及跨应用后台共享需要真机验收。
 
 真机安装请先在 [Remote.xcconfig](Remote.xcconfig) 将 `REMOTE_BUNDLE_ID` 设为自己的唯一标识，例如 `com.example.remote`。用 Xcode 打开 [Remote.xcodeproj](Remote.xcodeproj)，在 Remote 和 Broadcast 两个目标选择相同签名团队，两者共用 `group.com.example.remote` 形式的 App Group。保留扩展的 `.broadcast` 后缀。两个目标的配置文件与描述文件都需要包含该 [App Groups 权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。选择 Remote scheme、目标真机，执行 Run。
 
@@ -33,6 +35,8 @@ Intel Mac 模拟器改用 `x86_64-apple-ios`。脚本生成 Rust 静态库及未
 WKWebView 只加载本地页面。主应用与广播扩展在 App Group 的受保护目录中共享设备配对和目录版本，该目录不参与设备备份。iOS 17 至 26 通过 App Group 内的 Unix 域套接字交付已核验的服务器信息和短期访问授权。扩展通过原永久 ID 查询目录，禁止使用过期版本。刷新令牌和密码不交给扩展，账号令牌与画面不写入共享文件，不向页面暴露令牌。扩展进程独立持有 Route 会话。主程序断开套接字时，扩展停止采集和传输。
 
 运行 `./apps/ios/check.sh` 可在 macOS 上检查项目引用、配置、套接字传输与断开、模拟画面旋转缩放和 JPEG 编码。安装有 Catalyst 头文件时还会对两个目标执行 Swift 类型检查。这些检查不能代替 iPhoneOS 链接或真机测试。
+
+模拟器构建完成后可执行 `./apps/ios/Tests/check-launch.sh`。脚本创建独立的 iPhone 模拟器，验证应用返回的首个状态、图标、扫码入口、登录按钮及实际截图，完成后删除这台测试设备。针对 iOS 18.4 和 18.5 模拟器的 [WebKit 动态库加载问题](https://developer.apple.com/forums/thread/785964)，只在该次模拟器启动时补充运行时自带的 Swift 库路径。真机应用的最低版本仍是 iOS 17。
 
 若已构建同一版本的 macOS 客户端，可运行 `REMOTE_MAC_LIB="$PWD/target/release/libremote_core.a" ./apps/ios/check.sh` 额外验证 Swift 调用实际 Rust 接口、离线启动和拒绝无效授权的行为。
 

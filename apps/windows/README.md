@@ -1,5 +1,7 @@
 # Remote · Windows x64
 
+在登录页粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
+
 在 Windows x64 上解压完整的 `Remote-Windows-x64.zip`，运行其中的 `Remote.exe`。应用包含 .NET 运行环境，网页控件使用本机的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序使用普通用户权限。共享只覆盖本机主屏幕，Windows 安全桌面、UAC 和更高完整性级别的窗口可能无法查看或操作。
 
 两端登录同一个 Reign 账号。一端生成共享码，另一端输入共享码。核对双方指纹后，在共享端选择是否允许输入和打开 Rift。共享期间可以从界面或右键单击通知区域的 Remote 图标停止共享。锁屏、注销、远程桌面断开或界面进程异常也会通知核心停止会话。

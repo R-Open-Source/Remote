@@ -2,13 +2,13 @@
 
 Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生成一次性共享码，双方核对设备指纹后，由被控端决定这次只共享画面，还是允许操作和打开 Rift。每次连接都需要本机确认。
 
-[预发布版与下载](https://github.com/R-Open-Source/Remote/releases) · [Android 模拟器截图](docs/screenshots/android.png) · [服务端安装](server/PACKAGING.md) · [连接协议](link/README.md) · [Rift 终端](rift/README.md) · [联调测试](tests/README.md)
+[预发布版与下载](https://github.com/R-Open-Source/Remote/releases) · [iOS 模拟器截图](docs/screenshots/phone.png) · [Android 模拟器截图](docs/screenshots/android.png) · [服务端安装](server/PACKAGING.md) · [连接协议](link/README.md) · [Rift 终端](rift/README.md) · [联调测试](tests/README.md)
 
 ![Remote 桌面端登录界面](docs/screenshots/desktop.png)
 
 ## 0.3.0-pre.1 预发布版
 
-本版适配 [Reign v0.5.0-pre.3](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.0-pre.3)。可直接输入 Route 地址，或使用受信任目录管理的永久 ID。四端都在应用内登录，不需要在用户设备上运行 Portal。服务包升级到 v3，使用 Reign 分配的 PostgreSQL 数据库。[图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/Remote-icons.zip)可独立下载。
+本版适配 [Reign v0.5.1-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.1)。手机可扫码或从图片识别，四端都能粘贴完整的 Reign 连接链接。也可单独核对 Route 地址和指纹，或使用在线目录管理的永久 ID。账号登录和权限确认都在 Remote 内完成，无需在用户设备上运行 Portal。服务包升级到 v3，使用 Reign 分配的 PostgreSQL 数据库。[图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/Remote-icons.zip)可独立下载。
 
 **仍在用 Reign 0.4 的管理员请先阅读[离线升级步骤](server/PACKAGING.md#从旧版升级)。** 旧卷需要单独导出和导入。Remote 0.1.1 请先在旧宿主上升级到 0.2.0-pre.2。
 
@@ -23,7 +23,7 @@ iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸
 
 ## 在 Reign 后台安装或更新
 
-1. 部署 [Reign v0.5.0-pre.3](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.0-pre.3)，配置 PostgreSQL 17 或 18。Remote 固定使用该标签的两个 SDK，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
+1. 部署 [Reign v0.5.1-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.1)，配置 PostgreSQL 17 或 18。新实例先按[首次设置](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/deployment.md#首次启动)创建管理员。Remote 固定使用该标签的 `reign-client` 和 `reign-service`，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
 2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/remote-server-0.3.0-pre.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/remote-server-0.3.0-pre.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.1/remote-server-0.3.0-pre.1-macos-arm64.reign)。
 3. 核对 Remote、版本与权限，批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
 
@@ -33,7 +33,30 @@ Remote 0.3.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5
 
 ## 登录与授权
 
-### 直接连接
+### 扫码或粘贴链接
+
+管理员在 Reign 0.5.1 的「连接客户端」保存手机或电脑实际能访问的公网或内网 Route 地址，选择网络后生成连接码。Reign 0.5.0-pre.3 仍可安装服务包，连接时可选下方的手动方式。
+
+| 连接码 | 何时使用 | 在 Remote 中核对 |
+| --- | --- | --- |
+| 通用码 | 管理员可直接分享同一服务器地址 | Route 地址和根证书 SHA-256 指纹 |
+| 设备专属码 | 在「设备配对」中复制本机公钥，管理员核对后单独签发。只有对应设备可解出目标地址 | 永久入口 ID 和配对指纹 |
+
+1. 在 Android 或 iOS 点「扫描连接码」，对准二维码或点「从图片识别」。相机权限可选。四端都可以在登录页粘贴完整的 `route://…#…` 链接，保留 `#` 后的全部内容，再选择「连接 Reign」。
+2. 确认链接来自可信管理页或已核实的管理员，[检查目标与指纹](docs/screenshots/connection-review.png)，选择「信任并继续」。来源不明时请取消，另行向管理员核实。Remote 在本机解析链接，确认前不连接目标服务器。无效链接会被拒绝。
+3. 核对应用名称与权限，再登录并授权。连接码只用来配置服务器。发起远控仍需同一账号、一次性共享码和双方确认。
+
+也可以在部署终端签发，替换示例地址和设备公钥。`--format link` 输出完整链接，`--format png` 输出二维码图片。请只交给预期的接收者。
+
+```sh
+docker compose exec -T reign /reign route-info --address 192.168.1.50:8788 --format link
+docker compose exec -T reign /reign route-invite --offline --device-public "$DEVICE_PUBLIC" \
+  --address route://192.168.1.50:8788 --days 30 --format png > phone.png
+```
+
+设备专属码是离线签发的，过期、目标地址或叶证书变更时需重新签发。需要自动跟随地址变更时，请使用下方的在线目录配对。已绑定在线目录的设备不能用离线码覆盖已有记录。
+
+### 手动输入地址和指纹
 
 1. 管理员在可信终端执行下方命令，将示例 IP 和端口替换为客户端实际可到达的 Route 入口。通过独立可信渠道把输出的地址和完整 SHA-256 指纹交给用户。首次核对指纹需要 TCP 可达。
 
@@ -44,9 +67,9 @@ Remote 0.3.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5
 2. 在 Remote 输入 `route://192.168.1.50:8788` 并选择「连接 Reign」。首次连接会显示服务器根证书指纹。输入管理员提供的 64 位指纹，核对成功后才会出现账号和密码输入框。已保存的服务器证书不匹配时登录会停止。手机上的 `localhost` 指手机本身。
 3. 核对应用名称和权限，在两端分别输入同一账号并选择「登录并授权」。Remote 经 Route 使用一次性票据和 PKCE 获取授权。账号密码只交给指定 Reign。权限包括 `profile`、`offline_access` 和 `remote:connect`，分别用于核对账号、会话续期、配对与中继。登录后仍需逐次核对两台设备的会话指纹。
 
-### 使用永久 ID
+### 使用永久 ID 和在线目录
 
-1. 在 Remote 选择「使用设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
+1. 在 Remote 选择「设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
 
    ```sh
    docker compose exec -T reign /reign route-invite --device-public "$DEVICE_PUBLIC" --days 30 > device.route-pairing.json
@@ -55,7 +78,7 @@ Remote 0.3.0-pre.1 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5
 2. 粘贴配置文件全文，另行核对管理员提供的 `Pairing SHA-256` 配对指纹。直连时的根证书指纹不能用于配对。验证通过后仍需登录账号。之后可以使用已绑定的 `route://id/…`。
 3. 在线目录会在新连接时更新加密入口。目录不可用、设备登记被撤销、版本回退、同版本内容冲突或无法保存版本时，连接会停止。离线配置到期或地址变更时需要重新签发并导入。同一设备密钥只绑定一个入口。换信任根或换 ID 前请先核实管理员信息，再选择「清除本机配对」并重新申请配置。
 
-Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/native-login.md)。
+Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/native-login.md)。
 
 密码与账号令牌不会写入本机配对记录。应用重启后需要重新登录。在同一进程内可以连续发起多次远控，切换到 Relay 或打开 Rift 都不会重复发起登录。若退出时网络不可用，Remote 会提示远端撤销未确认，请在 Reign 检查授权。
 

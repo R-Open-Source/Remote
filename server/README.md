@@ -2,7 +2,7 @@
 
 [构建签名包并安装到 Reign](PACKAGING.md) · [服务清单](service.toml) · [客户端清单](clients.toml)
 
-本仓库的 `server/` 遵循 [Reign v0.5.0-pre.3 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.0-pre.3/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
+本仓库的 `server/` 遵循 [Reign v0.5.1-pre.1 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.1/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.1-pre.1/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
 
 ## 数据与配置
 
@@ -23,7 +23,7 @@
 
 ## 接入顺序
 
-1. 桌面端和移动端分别使用 `remote-desktop`、`remote-mobile`。两个客户端都声明 `native_login = true`，保留原 OAuth 回调和设备码登记。当前应用通过 `NativeClient` 完成 Route 原生登录。验证直连根证书或设备配对后，申请 `profile`、`offline_access` 和 `remote:connect`。
+1. 桌面端和移动端分别使用 `remote-desktop`、`remote-mobile`。两个客户端都声明 `native_login = true`，保留原 OAuth 回调和设备码登记。连接链接通过 `ConnectionLink` 在本机解析。用户确认来源后，客户端使用 `NativeClient` 完成 Route 原生登录。验证直连根证书或设备配对后，申请 `profile`、`offline_access` 和 `remote:connect`。
 2. 两端分别通过 `reign-client` 建立认证的 Route 连接，用 `core / 1 / services.list` 确认可用操作，再打开 `remote / 1 / session.attach`。主机先登记一次性共享码。操作方输入同一共享码后，服务核对双方的签发方、账号、个人空间和实例代次。每条 Route 连接同时只允许一个活动角色。
 3. 服务撮合后，双方交换本次会话的公开证书，用户核对指纹并在被控设备确认权限。配对成功本身不授权屏幕捕获、输入或调用 Rift。这些动作由被控设备执行并校验。
 4. 保持信令流和网关授权，先尝试 Route 对等直连。只有直连不可达时，双方才在各自原连接上打开 `remote / 1 / relay.attach`。中继仅连接已配对的两个端点，应用在中继流内执行独立的双向 TLS 握手，核验已确认的对端证书。屏幕、输入和 Rift 操作都通过端到端通道传输。证书或权限校验失败时结束连接。
