@@ -14,7 +14,7 @@
       <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
       <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M10.5 19.5h3"/></symbol>
       <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.4M7 17.5h.4"/></symbol>
-      <symbol id="external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14m0-10H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+      <symbol id="arrowRight" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
       <symbol id="share" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M12 21V8m-4 4 4-4 4 4"/></symbol>
       <symbol id="lock" viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2"/><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M12 14v3"/></symbol>
       <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></symbol>
@@ -103,23 +103,85 @@
     </div>
     <section id="panel">
       <div id="offline">
-        <h1>连接你的设备</h1>
-        <p>在两台设备上登录同一 Reign 账号，<br>即可共享屏幕或发起远程控制。</p>
-        <form id="signin" novalidate>
-          <label for="issuer">Reign 服务器地址</label>
-          <div class="address">
-            <svg class="ic" aria-hidden="true"><use href="#server"/></svg>
-            <input id="issuer" type="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://reign.example.com" value="http://localhost:8780" required>
+        <div id="direct">
+          <h1>连接你的设备</h1>
+          <p>在两台设备上登录同一 Reign 账号，<br>即可共享屏幕或发起远程控制。</p>
+          <form id="signin" novalidate>
+            <label for="issuer">Reign 服务器地址或永久 ID</label>
+            <div class="address">
+              <svg class="ic" aria-hidden="true"><use href="#server"/></svg>
+              <input id="issuer" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="route://192.168.1.50:8788" maxlength="512" required>
+            </div>
+            <button class="primary" type="submit">连接 Reign <svg class="ic" aria-hidden="true"><use href="#arrowRight"/></svg></button>
+          </form>
+          <div class="login-actions">
+            <button class="link" id="showPairing">使用设备配对</button>
+            <button class="link" id="useId" hidden>填入已配对的 ID</button>
+            <button class="link muted" id="forget" hidden>清除本机配对</button>
           </div>
-          <button class="primary" type="submit">登录 Reign <svg class="ic" aria-hidden="true"><use href="#external"/></svg></button>
-        </form>
-        <p class="hint"><svg class="ic" aria-hidden="true"><use href="#lock"/></svg>将在系统浏览器中完成授权</p>
+          <div id="forgetWarning" hidden>
+            <p>将移除本机的服务器信任记录、设备密钥和永久 ID。再次配对需要管理员重新签发配置。</p>
+            <div class="buttons">
+              <button id="cancelForget">保留</button>
+              <button id="confirmForget" class="danger">确认清除</button>
+            </div>
+          </div>
+        </div>
+        <div id="pairing" hidden>
+          <h1>配对这台设备</h1>
+          <p>将本机公钥交给管理员，获取专属配对配置。请通过另一条可信渠道核对配对指纹。</p>
+          <div class="field-heading">
+            <label for="devicePublic">本机公钥</label>
+            <button id="copyPublic" class="link" type="button">复制公钥</button>
+          </div>
+          <textarea class="mono" id="devicePublic" rows="2" spellcheck="false" readonly></textarea>
+          <form id="importPairing" novalidate>
+            <label for="offer">配对配置</label>
+            <textarea class="mono" id="offer" placeholder="粘贴 .route-pairing.json 的完整内容" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16384" rows="3"></textarea>
+            <label for="pairPin">管理员提供的配对指纹</label>
+            <input id="pairPin" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="64 位 SHA-256 指纹" maxlength="128">
+            <div class="buttons">
+              <button type="button" id="backDirect">返回</button>
+              <button class="primary" type="submit">验证并连接</button>
+            </div>
+          </form>
+        </div>
       </div>
       <div id="login" hidden>
         <i class="spinner"></i>
-        <h1>等待浏览器授权</h1>
-        <p>请在系统浏览器中登录 Reign 并确认授权，完成后返回 Remote。</p>
+        <h1 id="progress">正在连接 Reign</h1>
         <button class="stop">取消登录</button>
+      </div>
+      <div id="trust" hidden>
+        <h1>核对服务器指纹</h1>
+        <p class="target"><svg class="ic" aria-hidden="true"><use href="#server"/></svg><span class="endpoint"></span></p>
+        <p>首次连接，请通过可信渠道向管理员获取完整指纹，确认与下方一致。</p>
+        <output id="serverPin" class="mono"></output>
+        <form id="verifyServer" novalidate>
+          <label for="operatorPin">管理员提供的服务器指纹</label>
+          <input id="operatorPin" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="64 位 SHA-256 指纹" maxlength="128">
+          <div class="buttons">
+            <button class="stop" type="button">取消</button>
+            <button class="primary" type="submit">验证并继续</button>
+          </div>
+        </form>
+      </div>
+      <div id="credentials" hidden>
+        <h1>登录 Reign</h1>
+        <p class="target"><svg class="ic" aria-hidden="true"><use href="#lock"/></svg><span class="endpoint"></span></p>
+        <form id="authorize" novalidate autocomplete="off">
+          <label for="username">账号</label>
+          <input id="username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="48" placeholder="Reign 用户名" required>
+          <label for="password">密码</label>
+          <input id="password" type="password" autocomplete="off" maxlength="1024" required placeholder="请输入密码">
+          <p id="authTitle"></p>
+          <ul id="scopes"></ul>
+          <p id="duration">Remote 重启后需重新登录。</p>
+          <div class="buttons">
+            <button class="stop" type="button">取消</button>
+            <button class="primary" type="submit">登录并授权</button>
+          </div>
+        </form>
       </div>
       <div id="idle" hidden>
         <h1>连接远程设备</h1>

@@ -7,6 +7,8 @@ extern "C" {
 // One client per process. Strings use UTF-8. The caller owns strings returned
 // by remote_poll and remote_export_login, and must release with remote_free.
 void remote_start(const char *platform); // "macOS", "Windows", "Android", "iOS"
+// Pass a dedicated, app-private directory. Never accept a path from the UI.
+void remote_start_at(const char *platform, const char *directory);
 void remote_command(const char *json);
 char *remote_poll(void); // null or one JSON object
 void remote_free(char *value);

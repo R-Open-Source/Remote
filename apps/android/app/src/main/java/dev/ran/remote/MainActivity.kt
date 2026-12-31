@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,7 +19,6 @@ import android.view.WindowManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
-import android.widget.Toast
 import org.json.JSONObject
 
 class MainActivity : Activity() {
@@ -28,7 +26,6 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
     private var resumed = false
-    private var issuer = ""
     private var hostPermission: Boolean? = null
     private var confirmation: AlertDialog? = null
     private var projectionRequest: Int? = null
@@ -39,12 +36,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Engine.start()
+        Engine.start(this)
         web = WebView(this).apply {
             // Android Emulator's SwiftShader repeats SVG tiles over the setup form.
             // Physical devices and the live viewer keep hardware compositing.
             if (Build.HARDWARE == "ranchu") setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             // Assets are served only by LocalUi. The native core owns the network.
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -77,7 +75,6 @@ class MainActivity : Activity() {
                 ready = true
                 main.post(pump)
             }
-            "login" -> issuer = command.optString("issuer")
             "stop", "logout" -> endCapture()
         }
         Engine.send(command)
@@ -90,7 +87,6 @@ class MainActivity : Activity() {
                 val raw = Engine.read() ?: break
                 val data = JSONObject(raw)
                 when (data.getString("type")) {
-                    "openUrl" -> openBrowser(data.optString("url"))
                     "capture" -> requestCapture(data.optBoolean("control"))
                     "stopCapture" -> endCapture()
                     "input" -> data.optJSONObject("event")?.let {
@@ -121,15 +117,6 @@ class MainActivity : Activity() {
                 }
             }
             main.postDelayed(this, if (resumed || shareRequested) 24L else 80L)
-        }
-    }
-
-    private fun openBrowser(url: String) {
-        if (!Boundaries.isAuthorization(issuer, url) || runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
-            }.isFailure) {
-            Engine.send("stop")
-            Toast.makeText(this, "无法打开 Reign 授权页面，请检查地址和系统浏览器。", Toast.LENGTH_LONG).show()
         }
     }
 

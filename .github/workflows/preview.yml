@@ -113,7 +113,7 @@ jobs:
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == 'linux-published' || inputs.platform == matrix.platform
@@ -127,6 +127,22 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y musl-tools iproute2
+          # Reign supports PostgreSQL 17 and 18. Only run the ephemeral,
+          # unprivileged cluster created by Reign's pg.Lab fixture.
+          pg=/usr/lib/postgresql
+          if [[ ! -x "$pg/17/bin/initdb" && ! -x "$pg/18/bin/initdb" ]]; then
+            sudo apt-get install -y postgresql-common
+            if ! apt-cache show postgresql-17 > /dev/null 2>&1; then
+              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            fi
+            sudo apt-get install -y postgresql-17
+          fi
+          if [[ -x "$pg/17/bin/initdb" ]]; then
+            echo "$pg/17/bin" >> "$GITHUB_PATH"
+          else
+            test -x "$pg/18/bin/initdb"
+            echo "$pg/18/bin" >> "$GITHUB_PATH"
+          fi
           rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
           rustup override set 1.100.1
       - name: Test, build and check static linking
@@ -161,17 +177,26 @@ jobs:
           sdk, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "reign-client")
           print(pathlib.Path(sdk["manifest_path"]).parents[2])')
           export REMOTE_TEST_REIGN="$RUNNER_TEMP/Reign"
-          mkdir -p "$REMOTE_TEST_REIGN"
+          export REMOTE_TEST_LEGACY="$RUNNER_TEMP/Reign-04"
+          mkdir -p "$REMOTE_TEST_REIGN" "$REMOTE_TEST_LEGACY"
           git -C "$checkout" archive HEAD | tar -x -C "$REMOTE_TEST_REIGN"
+          # Use the old host to write actual SQLite rows before offline import.
+          git -C "$checkout" archive a04358f98f45b42990fb53fb6f73ba731a277430 | tar -x -C "$REMOTE_TEST_LEGACY"
+          pg_dump --version
+          cargo build --locked --manifest-path "$REMOTE_TEST_LEGACY/Cargo.toml" -p reign -p reign-package --bins
           cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign -p reign-portal -p reign-package --bins
           cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign-client --example route-check
           cargo build --locked -p remote-core --lib --example probe
           "$REMOTE_TEST_REIGN/target/debug/reign-pack" check --dir server
+          python3 -B tests/postgres.py
           base=https://github.com/R-Open-Source/Remote/releases/download
           mkdir -p "$RUNNER_TEMP"/{previous,current}
-          previous="$RUNNER_TEMP/previous/remote-server-0.1.1-$PLATFORM.reign"
-          curl --proto '=https' -fsSL --retry 3 -o "$previous" "$base/v0.1.1/${previous##*/}"
-          flags=(--portal --with-bridge --nat --managed)
+          oldest="$RUNNER_TEMP/remote-server-0.1.1-$PLATFORM.reign"
+          previous="$RUNNER_TEMP/previous/remote-server-0.2.0-pre.2-$PLATFORM.reign"
+          curl --proto '=https' -fsSL --retry 3 -o "$oldest" "$base/v0.1.1/${oldest##*/}"
+          curl --proto '=https' -fsSL --retry 3 -o "$previous" "$base/v0.2.0-pre.2/${previous##*/}"
+          sha256sum "$oldest" "$previous"
+          flags=(--portal --with-bridge --nat --managed --from-v1 "$oldest")
           if [[ "$MODE" == linux-published ]]; then
             # The release key stays offline. Pin the previous trusted public key
             # before submitting unmodified public packages to the service center.
@@ -184,18 +209,12 @@ jobs:
             curl --proto '=https' -fsSL --retry 3 -o "$current" "$base/v$version/${current##*/}"
             sha256sum "$previous" "$current"
             python3 -B tests/reign.py "${flags[@]}" --upgrade-from "$RUNNER_TEMP/previous" --package-dir "$RUNNER_TEMP/current"
-            # A same-schema update must also work without a v1 migration.
-            if [[ "$version" != "0.2.0-pre.1" ]]; then
-              mkdir -p "$RUNNER_TEMP/previous-v2"
-              cp "$key" "$RUNNER_TEMP/previous-v2/publisher.pub"
-              prior="$RUNNER_TEMP/previous-v2/remote-server-0.2.0-pre.1-$PLATFORM.reign"
-              curl --proto '=https' -fsSL --retry 3 -o "$prior" "$base/v0.2.0-pre.1/${prior##*/}"
-              sha256sum "$prior"
-              python3 -B tests/reign.py "${flags[@]}" --upgrade-from "$RUNNER_TEMP/previous-v2" --package-dir "$RUNNER_TEMP/current"
-            fi
+            python3 -B tests/reign.py --service-only --managed --package-dir "$RUNNER_TEMP/current"
           else
             # Only test keys are generated on a runner. Only the ELF leaves it.
-            REMOTE_TEST_SERVER="$PWD/remote-server" python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
+            export REMOTE_TEST_SERVER="$PWD/remote-server"
+            python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
+            python3 -B tests/reign.py --service-only --managed
           fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform

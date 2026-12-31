@@ -1,16 +1,12 @@
 use super::*;
-use reign_service::{DatabaseInfo, PreviousData, Registration, Resources};
+use reign_service::{DatabaseInfo, PreviousData, Registration, Resources, sqlx};
 use route::{Bytes, CancellationToken, Map, Value};
 
-fn bootstrap(dir: &std::path::Path) -> Bootstrap {
-    let db = dir.canonicalize().unwrap().join("remote.sqlite3");
-    if !db.exists() {
-        std::fs::File::create(&db).unwrap();
-    }
+fn bootstrap() -> Bootstrap {
     let mut resources = Resources::default();
-    resources.data_version = 2;
+    resources.data_version = 3;
     resources.database = Some(DatabaseInfo {
-        path: db,
+        url: "postgresql://127.0.0.1:1/unused".to_string(),
         schema_version: 1,
     });
     resources.audit_enabled = true;
@@ -27,7 +23,7 @@ fn bootstrap(dir: &std::path::Path) -> Bootstrap {
             manifest_sha256: "unused".into(),
         },
         address: "127.0.0.1:0".parse().unwrap(),
-        data_dir: dir.into(),
+        data_dir: Default::default(),
         resources: Some(resources),
         server_ca: String::new(),
         client_cert: String::new(),
@@ -35,13 +31,16 @@ fn bootstrap(dir: &std::path::Path) -> Bootstrap {
     }
 }
 
-async fn fixture(dir: &std::path::Path) -> Remote {
-    let b = bootstrap(dir);
+fn fixture() -> Remote {
+    let b = bootstrap();
     let settings = Settings::load(&b).unwrap();
     Remote {
         audit: b.audit().unwrap(),
         pairing: Pairing {
-            db: managed::database(&b).await.unwrap(),
+            db: reign_service::ServiceDb::connect_lazy(
+                &b.resources().unwrap().database.as_ref().unwrap().url,
+            )
+            .unwrap(),
             registry: Registry::new(settings.rooms_per_space),
             max_misses: settings.misses_per_minute,
         },
@@ -88,8 +87,7 @@ fn join(role: Side) -> Join {
 
 #[tokio::test]
 async fn validates_reign_context_and_rejects_weakened_protection() {
-    let dir = tempfile::tempdir().unwrap();
-    let service = fixture(dir.path()).await;
+    let service = fixture();
     let registry = &service.pairing.registry;
     for (key, value) in [
         ("client_id", "other".into()),
@@ -155,8 +153,7 @@ fn handshake_is_strict_and_server_events_cannot_be_forged() {
 
 #[tokio::test]
 async fn relay_needs_both_approvals_and_explicit_service_permission() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut service = fixture(dir.path()).await;
+    let mut service = fixture();
     let registry = &service.pairing.registry;
     let host = registry.join(device("host"), join(Side::Host)).unwrap();
     let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
@@ -173,8 +170,7 @@ async fn relay_needs_both_approvals_and_explicit_service_permission() {
 
 #[tokio::test]
 async fn one_participant_per_session_and_invite_cannot_be_reused() {
-    let dir = tempfile::tempdir().unwrap();
-    let service = fixture(dir.path()).await;
+    let service = fixture();
     let registry = &service.pairing.registry;
     let host = registry.join(device("host"), join(Side::Host)).unwrap();
     assert!(!host.paired.is_cancelled());
@@ -296,9 +292,14 @@ async fn expired_invitations_cannot_be_redeemed_during_shutdown() {
 }
 
 #[tokio::test]
-async fn failed_attempts_survive_restart_across_grants_and_expire() {
-    let dir = tempfile::tempdir().unwrap();
-    let service = fixture(dir.path()).await;
+#[ignore = "run tests/postgres.py with an isolated PostgreSQL cluster"]
+async fn postgres_lifecycle() {
+    let mut b = bootstrap();
+    b.resources.as_mut().unwrap().database.as_mut().unwrap().url =
+        std::env::var("REMOTE_TEST_DATABASE").unwrap();
+    let mut service = fixture();
+    let db = managed::database(&b).await.unwrap();
+    service.pairing.db = db.clone();
     for _ in 0..10 {
         assert_eq!(
             service
@@ -310,7 +311,8 @@ async fn failed_attempts_survive_restart_across_grants_and_expire() {
         );
     }
     drop(service);
-    let service = fixture(dir.path()).await;
+    let mut service = fixture();
+    service.pairing.db = managed::database(&b).await.unwrap();
     let mut new = device("new");
     new.space.epoch = 7;
     new.grant = "new-grant".into();
@@ -332,16 +334,8 @@ async fn failed_attempts_survive_restart_across_grants_and_expire() {
             .err(),
         Some(Code::NotFound)
     );
-    service
-        .pairing
-        .db
-        .run(|conn| {
-            conn.execute(
-                "UPDATE pairing_budget SET started=started-61 WHERE space_id='space1'",
-                [],
-            )?;
-            Ok(())
-        })
+    sqlx::query("UPDATE pairing_budget SET started=started-61 WHERE space_id='space1'")
+        .execute(&db)
         .await
         .unwrap();
     assert_eq!(
@@ -366,45 +360,134 @@ async fn failed_attempts_survive_restart_across_grants_and_expire() {
             .err(),
         Some(Code::Cancelled)
     );
+
+    // All racing first misses for a new space count toward the same budget.
+    let mut attempts = tokio::task::JoinSet::new();
+    for i in 0..30 {
+        let pairing = service.pairing.clone();
+        attempts.spawn(async move {
+            let mut user = device(&format!("racer{i}"));
+            user.space.id = "new-space".into();
+            pairing
+                .reserve(user, join(Side::Viewer), CancellationToken::new())
+                .await
+                .err()
+        });
+    }
+    let mut misses = 0;
+    while let Some(result) = attempts.join_next().await {
+        match result.unwrap() {
+            Some(Code::NotFound) => misses += 1,
+            Some(Code::Busy) => (),
+            _ => panic!("unexpected pairing result"),
+        }
+    }
+    assert_eq!(misses, 10);
+    check_import(&db).await;
+
+    sqlx::query("UPDATE reign_migrations SET checksum='corrupt'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(managed::database(&b).await.is_err());
 }
 
-#[tokio::test]
-async fn migration_is_repeatable_and_rejects_unexpected_layouts() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut b = bootstrap(dir.path());
-    b.resources.as_mut().unwrap().previous = Some(PreviousData {
+async fn check_import(db: &reign_service::ServiceDb) {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+    let old = PreviousData {
+        manifest_version: 2,
+        data_version: 2,
+        schema_version: Some(1),
+        restoring: false,
+    };
+    sqlx::query("CREATE TABLE public.reign_legacy_rows(relation text, ordinal bigint, data jsonb, PRIMARY KEY(relation, ordinal))")
+        .execute(db).await.unwrap();
+    for n in 1..=257i64 {
+        let space = URL_SAFE_NO_PAD.encode(Sha256::digest(format!("legacy\0remote\0user{n}")));
+        let data = serde_json::json!({"issuer":"legacy","subject":format!("user{n}"),"space_id":space,"started":9,"misses":4});
+        sqlx::query("INSERT INTO reign_legacy_rows VALUES('pairing_budget',$1,$2::jsonb)")
+            .bind(n)
+            .bind(data.to_string())
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    let counts = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM reign_legacy_rows),
+            (SELECT count(*) FROM pairing_budget WHERE issuer='legacy' AND started=9 AND misses=4)",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap()
+    };
+    let v1 = PreviousData {
         manifest_version: 1,
         data_version: 1,
         schema_version: None,
-        restoring: true,
-    });
-    drop(managed::database(&b).await.unwrap());
-    drop(managed::database(&b).await.unwrap());
-    b.resources
-        .as_mut()
-        .unwrap()
-        .previous
-        .as_mut()
-        .unwrap()
-        .data_version = 3;
-    assert!(managed::database(&b).await.is_err());
-    b.resources.as_mut().unwrap().previous = None;
-    let path = b
-        .resources()
-        .unwrap()
-        .database
-        .as_ref()
-        .unwrap()
-        .path
-        .clone();
-    {
-        let db = reign_service::rusqlite::Connection::open(&path).unwrap();
-        db.pragma_update(None, "user_version", 4).unwrap();
+        restoring: false,
+    };
+    assert!(managed::import_legacy(db, v1).await.is_err());
+    // Each invalid last row must roll back a fully inserted first batch.
+    for update in [
+        "relation='unknown'",
+        "ordinal=300",
+        "data=data || '{\"misses\":61}'::jsonb",
+        "data=data || '{\"space_id\":\"wrong\"}'::jsonb",
+        "data=data || '{\"extra\":1}'::jsonb",
+        "data=(SELECT data FROM reign_legacy_rows WHERE ordinal=1)",
+    ] {
+        sqlx::query("INSERT INTO reign_legacy_rows SELECT relation,258,data FROM reign_legacy_rows WHERE ordinal=257")
+            .execute(db).await.unwrap();
+        sqlx::query(&format!(
+            "UPDATE reign_legacy_rows SET {update} WHERE ordinal=258"
+        ))
+        .execute(db)
+        .await
+        .unwrap();
+        assert!(managed::import_legacy(db, old).await.is_err());
+        assert_eq!(counts().await, (258, 0));
+        sqlx::query("DELETE FROM reign_legacy_rows WHERE ordinal>=258")
+            .execute(db)
+            .await
+            .unwrap();
     }
-    assert!(managed::database(&b).await.is_err());
-    std::fs::remove_file(&path).unwrap();
-    assert!(managed::database(&b).await.is_err());
-    assert!(!path.exists());
+    managed::import_legacy(db, old).await.unwrap();
+    assert_eq!(counts().await, (0, 257));
+    managed::import_legacy(db, old).await.unwrap();
+    assert_eq!(counts().await, (0, 257));
+}
+
+#[test]
+fn migration_requires_a_known_source_and_destination() {
+    let mut b = bootstrap();
+    for (manifest_version, data_version, schema_version, valid) in [
+        (1, 1, None, false),
+        (2, 2, Some(1), true),
+        (3, 3, Some(1), true),
+        (2, 2, None, false),
+        (3, 2, Some(1), false),
+        (3, 3, Some(2), false),
+        (1, 3, None, false),
+        (4, 4, None, false),
+    ] {
+        b.resources.as_mut().unwrap().previous = Some(PreviousData {
+            manifest_version,
+            data_version,
+            schema_version,
+            restoring: false,
+        });
+        let result = managed::validate_version(&b);
+        assert_eq!(result.is_ok(), valid);
+        if valid {
+            assert_eq!(result.unwrap().is_some(), manifest_version < 3);
+        }
+    }
+    b.resources.as_mut().unwrap().previous = None;
+    assert!(managed::validate_version(&b).unwrap().is_none());
+    b.resources.as_mut().unwrap().data_version = 2;
+    assert!(managed::validate_version(&b).is_err());
 }
 
 #[test]
@@ -443,8 +526,7 @@ fn policy_and_feature_negotiation_are_bounded() {
 
 #[tokio::test]
 async fn manifest_and_server_agree() {
-    let dir = tempfile::tempdir().unwrap();
-    let service = fixture(dir.path()).await;
+    let service = fixture();
     let registry = &service.pairing.registry;
     let manifest: toml::Value = toml::from_str(include_str!("../service.toml")).unwrap();
     assert_eq!(
@@ -455,9 +537,35 @@ async fn manifest_and_server_agree() {
     let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
     _host.approve();
     viewer.approve();
-    assert_eq!(manifest["manifest_version"].as_integer(), Some(2));
-    assert_eq!(manifest["min_reign"].as_str(), Some("0.4.0-pre.1"));
-    assert_eq!(manifest["data_version"].as_integer(), Some(2));
+    assert_eq!(manifest["manifest_version"].as_integer(), Some(3));
+    assert_eq!(manifest["min_reign"].as_str(), Some("0.5.0-pre.3"));
+    assert_eq!(manifest["data_version"].as_integer(), Some(3));
+    assert_eq!(manifest["database"]["engine"].as_str(), Some("postgresql"));
+    assert_eq!(
+        manifest["migrate_from"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_integer().unwrap())
+            .collect::<Vec<_>>(),
+        [2]
+    );
+    let clients: toml::Value = toml::from_str(include_str!("../clients.toml")).unwrap();
+    let entries = clients["clients"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for (row, id) in entries.iter().zip(["remote-desktop", "remote-mobile"]) {
+        assert_eq!(row["id"].as_str(), Some(id));
+        assert_eq!(row["native_login"].as_bool(), Some(true));
+        assert_eq!(
+            row["scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["profile", "offline_access", "remote:connect"]
+        );
+    }
     assert_eq!(manifest["database"]["schema_version"].as_integer(), Some(1));
     assert_eq!(manifest["audit"]["enabled"].as_bool(), Some(true));
     let operations = manifest["operations"].as_array().unwrap();

@@ -1,90 +1,218 @@
-"""Drive the local C interface through OAuth without opening a browser or sharing a screen."""
+"""Drive the real local C bridge over Route. No real desktop capture or input."""
 
 import ctypes
-import http.client
 import json
+import multiprocessing
+import os
 import sys
 import time
-from urllib.parse import parse_qs, urlsplit
 
 
-def verify(admin, other_token, inputs, library):
-    lib = ctypes.CDLL(str(library))
-    lib.remote_start.argtypes = [ctypes.c_char_p]
-    lib.remote_start.restype = None
-    lib.remote_command.argtypes = [ctypes.c_char_p]
-    lib.remote_command.restype = None
-    lib.remote_poll.argtypes = []
-    lib.remote_poll.restype = ctypes.c_void_p
-    lib.remote_free.argtypes = [ctypes.c_void_p]
-    lib.remote_free.restype = None
-    lib.remote_start(b"macOS" if sys.platform == "darwin" else b"Android")
+class Bridge:
+    def __init__(self, library, folder, platform):
+        lib = self.lib = ctypes.CDLL(str(library))
+        lib.remote_start_at.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        lib.remote_start_at.restype = None
+        lib.remote_command.argtypes = [ctypes.c_char_p]
+        lib.remote_command.restype = None
+        lib.remote_poll.argtypes = []
+        lib.remote_poll.restype = ctypes.c_void_p
+        lib.remote_free.argtypes = [ctypes.c_void_p]
+        lib.remote_free.restype = None
+        lib.remote_start_at(platform.encode(), os.fsencode(folder))
 
-    def command(kind, **values):
-        lib.remote_command(json.dumps({"type": kind, **values}).encode())
+    def command(self, kind, **values):
+        self.lib.remote_command(json.dumps({"type": kind, **values}).encode())
 
-    def wait(phase, ready=lambda _: True):
-        end = time.monotonic() + 12
+    def wait(self, phase, ready=lambda _: True):
+        end = time.monotonic() + 25
         while time.monotonic() < end:
-            ptr = lib.remote_poll()
+            ptr = self.lib.remote_poll()
             if not ptr:
                 time.sleep(0.01)
                 continue
             try:
                 event = json.loads(ctypes.string_at(ptr))
             finally:
-                lib.remote_free(ptr)
-            assert event["type"] not in {"capture", "frame", "input"}
-            if event["type"] == "openUrl":
-                assert phase == "openUrl", "Unexpected repeat authorization"
-            if event.get("phase", event["type"]) == phase and ready(event):
+                self.lib.remote_free(ptr)
+            if event["type"] == phase and phase in {"capture", "frame"}:
                 return event
-            if event.get("phase") in {"idle", "offline"} and event.get("message"):
+            if event["type"] == "stopCapture" and phase == "idle":
+                continue
+            assert event["type"] == "state", "Unexpected native event"
+            assert not (
+                {
+                    "password",
+                    "secret",
+                    "access",
+                    "refresh_token",
+                    "ticket",
+                    "offer",
+                    "pin",
+                }
+                & event.keys()
+            )
+            if event["phase"] == phase and ready(event):
+                return event
+            if event["phase"] in {"idle", "offline"} and event.get("message"):
                 raise AssertionError(
                     f"Unexpected state during {phase}: {event['message']}"
                 )
-        raise TimeoutError(f"Waiting for C interface event {phase}")
+        raise TimeoutError(f"Waiting for C interface state {phase}")
 
-    def authorize(decision):
-        command("login", issuer=admin.origin)
-        url = wait("openUrl")["url"]
-        assert url.startswith(admin.origin + "/oauth/authorize?")
-        query = parse_qs(urlsplit(url).query)
-        assert query["code_challenge_method"] == ["S256"]
-        expected = "remote-desktop" if sys.platform == "darwin" else "remote-mobile"
-        assert query["client_id"] == [expected]
-        assert set(query["scope"][0].split()) == {"profile", "offline_access", "remote:connect"}
-        form = inputs(admin.call(url[len(admin.origin) :])).values
-        callback = admin.call("/oauth/authorize", {**form, "decision": decision}, 303)
-        assert callback.startswith(query["redirect_uri"][0] + "?")
-        target = urlsplit(callback)
-        assert target.scheme == "http" and target.hostname == "127.0.0.1"
-        assert target.path == "/auth/callback"
-        # Wrong state must not consume the listener. Never forward Reign session cookies.
-        for params, expected_status in (("state=wrong&code=invalid", 400), (target.query, 200)):
-            conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
+    def authorize(self, admin, application):
+        state = self.wait("credentials")
+        assert state["clientId"] == application
+        assert {p["id"] for p in state["permissions"]} == {
+            "profile",
+            "offline_access",
+            "remote:connect",
+        }
+        self.command(
+            "authenticate",
+            attempt=state["attempt"],
+            username="admin",
+            password=admin.password,
+        )
+        assert self.wait("idle")["user"] == "admin"
+
+
+def _worker(pipe, library, folder, platform):
+    # A separate native singleton, as in the iOS upload extension. Only a
+    # private pipe carries these test messages. No callback or test TCP port.
+    app = Bridge(library, folder, platform)
+    lib = app.lib
+    lib.remote_export_login.argtypes = []
+    lib.remote_export_login.restype = ctypes.c_void_p
+    lib.remote_import_login.argtypes = [ctypes.c_char_p]
+    lib.remote_import_login.restype = None
+    with pipe:
+        while packet := pipe.recv():
+            method, args = packet
+            if method == "command":
+                app.command(args[0], **args[1])
+                pipe.send(None)
+            elif method == "wait":
+                pipe.send(app.wait(args))
+            elif method == "export":
+                ptr = lib.remote_export_login()
+                assert ptr
+                try:
+                    pipe.send(ctypes.string_at(ptr))
+                finally:
+                    lib.remote_free(ptr)
+            elif method == "import":
+                lib.remote_import_login(args)
+                pipe.send(None)
+            else:
+                raise AssertionError("Unexpected test message")
+
+
+class OtherProcess:
+    def __init__(self, library, folder, platform):
+        ctx = multiprocessing.get_context("spawn")
+        self.pipe, child = ctx.Pipe()
+        self.worker = ctx.Process(
+            target=_worker, args=(child, library, folder, platform)
+        )
+        self.worker.start()
+        child.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        if self.worker.is_alive():
             try:
-                conn.request("GET", target.path + "?" + params)
-                res = conn.getresponse()
-                assert res.status == expected_status
-                res.read()
-            finally:
-                conn.close()
+                self.pipe.send(None)
+            except (EOFError, BrokenPipeError):
+                pass
+        self.pipe.close()
+        self.worker.join(5)
+        if self.worker.is_alive():
+            self.worker.terminate()
+            self.worker.join(5)
+        assert self.worker.exitcode == 0
 
-    command("ready")
+    def call(self, method, args=None):
+        self.pipe.send((method, args))
+        if not self.pipe.poll(30):
+            raise TimeoutError("Remote test process")
+        return self.pipe.recv()
+
+    def command(self, kind, **values):
+        self.call("command", (kind, values))
+
+    def wait(self, phase):
+        return self.call("wait", phase)
+
+    authorize = Bridge.authorize
+
+
+def extension(library, folder, admin, uri):
+    with OtherProcess(library, folder, "iOS") as app:
+        assert app.wait("offline")["savedAddress"] == uri
+        app.command("login", issuer=uri)
+        app.authorize(admin, "remote-mobile")
+        grant = app.call("export")
+        assert set(json.loads(grant)) == {"server", "access", "until"}
+        assert "secret" not in grant.decode()
+        with OtherProcess(library, folder, "iOS") as uploader:
+            uploader.wait("offline")
+            uploader.call("import", grant)
+            assert uploader.wait("idle")["issuer"] == uri
+            uploader.command("host")
+            assert uploader.wait("waiting")["role"] == "host"
+            uploader.command("stop")
+            uploader.wait("idle")
+        app.command("logout")
+        assert not app.wait("offline")["message"]
+    print(
+        "PASS  paired ID survives process restart, iOS extension only receives short-lived access",
+        flush=True,
+    )
+
+
+def verify(admin, other_token, tmp, library):
+    folder = tmp / "client"
+    app = Bridge(library, folder, "macOS" if sys.platform == "darwin" else "Android")
+    client = "remote-desktop" if sys.platform == "darwin" else "remote-mobile"
+    command, wait = app.command, app.wait
     wait("offline")
     command("host")
     assert wait("offline")["message"]
-    authorize("deny")
+    command("login", issuer=admin.origin)
     assert wait("offline")["message"]
-    command("join", code="01234567")
+    command("login", issuer=admin.route_uri)
+    first = wait("trust")
+    assert first["serverPin"] == admin.pin
+    command("trust", attempt=first["attempt"], pin="0" * 64)
     assert wait("offline")["message"]
-    authorize("allow")
+    assert not (folder / "trust.json").exists()
+    command("login", issuer=admin.route_uri)
+    state = wait("trust")
+    assert state["attempt"] != first["attempt"]
+    command("trust", attempt=state["attempt"], pin=admin.pin)
+    consent = wait("credentials")
+    command("stop")
+    wait("offline")
+    command("login", issuer=admin.route_uri)
+    new = wait("credentials")
+    assert new["attempt"] != consent["attempt"]
+    command(
+        "authenticate", attempt=consent["attempt"], username="admin", password="invalid"
+    )
+    assert wait("credentials")["message"]
+    command(
+        "authenticate",
+        attempt=new["attempt"],
+        username="admin",
+        password=admin.password,
+    )
     assert wait("idle")["user"] == "admin"
     command("host")
     code = wait("waiting", lambda e: bool(e.get("code")))["code"]
     assert len(code) == 8 and code.isdigit()
-    # A real room code cannot be redeemed in a different personal space.
     admin.route(
         ("remote", "session.attach"),
         {"role": "viewer", "code": code},
@@ -92,7 +220,6 @@ def verify(admin, other_token, inputs, library):
         other_token,
         bidi=True,
     )
-    # A valid room code by itself never grants access.
     admin.route(
         ("remote", "session.attach"),
         {"role": "viewer", "code": code},
@@ -101,7 +228,6 @@ def verify(admin, other_token, inputs, library):
     )
     command("stop")
     wait("idle")
-    # Ending a session keeps this OAuth grant, with no second browser prompt.
     command("host")
     wait("waiting", lambda e: bool(e.get("code")))
     command("stop")
@@ -111,6 +237,65 @@ def verify(admin, other_token, inputs, library):
     command("join", code=code)
     assert wait("offline")["message"]
     print(
-        "PASS  OAuth required, denial, PKCE state, account isolation, new room without re-login, logout",
+        "PASS  native Route pin, consent cancellation, stale approval rejected, account isolation, logout",
+        flush=True,
+    )
+
+    def settings():
+        data = (folder / "trust.json").read_text()
+        for sensitive in [admin.password, "access_token", "refresh_token", code]:
+            assert sensitive not in data
+        return json.loads(data)
+
+    for offline in (True, False):
+        command("deviceKey")
+        public = wait("offline")["devicePublic"]
+        assert len(public) == 43
+        flags = ["--offline", "--address", admin.route_uri] if offline else []
+        result = admin.cli("route-invite", "--device-public", public, *flags)
+        offer = result.stdout
+        pairing = json.loads(offer)
+        assert pairing["format"] == (1 if offline else 2)
+        pin = next(
+            v.split()[-1]
+            for v in result.stderr.splitlines()
+            if v.startswith("Pairing SHA-256 ")
+        )
+        command("login", offer=offer, pin=admin.pin)
+        assert wait("offline")["message"] and settings()["device"]["binding"] is None
+        command("login", offer=offer, pin=pin)
+        app.authorize(admin, client)
+        command("logout")
+        saved = wait("offline")
+        assert not saved["message"]
+        uri = "route://id/" + pairing["id"]
+        assert saved["boundId"] == uri and saved["savedAddress"] == uri
+        assert (folder / "trust.json").stat().st_mode & 0o077 == 0
+        before = settings()["device"]["binding"]["mark"]
+        if not offline:
+            admin.cli(
+                "route-directory", "publish", "--address", admin.route_uri, "--refresh"
+            )
+        command("login", issuer=uri)
+        app.authorize(admin, client)
+        command("logout")
+        assert wait("offline")["message"] == ""
+        current = settings()["device"]["binding"]["mark"]
+        if offline:
+            assert current == before
+        else:
+            assert current["version"] > before["version"]
+            extension(library, folder, admin, uri)
+            admin.cli("route-directory", "revoke", "--device-public", public)
+            command("login", issuer=uri)
+            assert (
+                wait("offline")["message"]
+                and settings()["device"]["binding"]["mark"] == current
+            )
+        command("forget", confirm=True)
+        assert wait("offline")["devicePublic"] == ""
+        assert settings()["device"] is None
+    print(
+        "PASS  device-bound offline and online ID, independent pin, version checkpoint, revocation without fallback",
         flush=True,
     )

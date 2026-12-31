@@ -79,7 +79,7 @@ def publish(staged, output, version):
 
 
 if __name__ == "__main__":
-    destination = Path("dist/Remote.app").absolute()
+    destination = Path(os.environ.get("REMOTE_DIST", "dist")).absolute() / "Remote.app"
     destination.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".Remote-", dir=destination.parent) as temp:
         staged = Path(temp) / "Remote.app"

@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要额外准备 [Reign 0.4.0-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1)、Python 3.9 以上及 Rust 工具链。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
+需要 [Reign 0.5.0-pre.3 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.0-pre.3)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -8,23 +8,26 @@ cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign-client --examp
 cargo build --locked -p remote-server
 cargo build --locked -p remote-core --lib
 cargo build --locked -p remote-core --example probe
+python3 -B tests/postgres.py
 python3 -B tests/reign.py --with-bridge
-python3 -B tests/reign.py --with-bridge --portal
+python3 -B tests/reign.py --with-bridge --portal --managed --nat
 ```
 
 只测签名安装、账号授权和服务准入时，可省去两条 `remote-core` 的编译命令并运行 `python3 -B tests/reign.py --service-only`。添加 `--with-bridge` 需要调试版原生动态库。
 
-测试在临时目录生成发布密钥、服务包、Reign 数据库和本地测试账号。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 在每次安装前输出「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
+测试使用 Reign 的 `pg.Lab` 在临时目录内创建隔离的 PostgreSQL 集群、发布测试密钥、服务包和本地测试账号。无需 S3。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 在每次安装前输出「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
 
 - 安装后检查受管服务的双向 TLS 注册及健康状态，分别完成桌面端和移动端的 OAuth PKCE 授权，验证同一账号共享个人空间，另一账号不能指定该空间。缺少权限、降低中继保护级别、错误的信令格式和无效配对码均须失败。
-- `--with-bridge` 通过原生 C 接口发起 OAuth，依次验证未登录、拒绝授权、错误回调 state、正确授权、有效共享码在无授权或其他账号下无法加入、结束后免重复登录、退出后无法再加入。
-- `--portal` 创建独立临时设备入口。令发现端点中的公开端口和实际 Route 拨号端口不同，验证本机入口连通后仍需个人 OAuth，并检查 SDK 使用入口返回的实际地址。
+- `--with-bridge` 使用原生 C 接口验证错误指纹、拒绝授权、过期请求标识、账号隔离、连续共享、原生撤销和离线与在线设备配对。独立进程重读永久 ID 和版本记录，测试 iOS 上传扩展只经私有通道收到短期授权。目录更新和撤销均通过 Reign 管理命令完成。
+- `--portal` 为管理后台和兼容性用例创建独立的临时管理入口。Remote 本身始终直连 Route，另一次测试完全不启动 Portal。
+- `tests/postgres.py` 验证并发首次输错共享码、按账号分区、计数过期、结构摘要、257 行跨批导入和最后一批失败时整个事务回滚。该测试在常规 cargo test 中标记为 ignored，脚本为其提供新建的临时库。
+- `python3 -B tests/renew.py` 在两个独立进程运行实时续期测试，约需 16 分钟。每 15 秒检查一次合成帧，跨过 900 秒的原令牌寿命，检查两个授权各轮换一次、连接继续可用、退出后授权归零。可用 `REMOTE_TEST_LIB` 指定已构建的原生库。
 - 完整测试在同一主机运行两个 Rust 客户端，使用合成画面和输入。首轮要求实际建立 Route 点对点通道，主机需要至少一个可用的非回环网络接口。第二轮模拟直连不可用，要求建立经过 Reign 的加密 Relay。第三轮在直连期间模拟丢失数据通道，验证同一会话退到中继、静止画面恢复并接受新输入。第四轮使用桌面端和移动端的授权，核对只读中继不会传递控制输入，并保持在线超过初始的 12 秒授权租约。
 - 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
 
 - 新版的常规测试还会限制可用路径，分别验证仅被控端能拨出、仅 TCP 可用以及对端使用旧版协商时的连接。
 - `--nat` 需要非回环 IPv4 接口和 macOS 的 `ifconfig` 或 Linux 的 `ip`。本机模拟两个会改写端口的 NAT，只有两边都向对方发包后才允许回包。测试分别验证正常打洞、单向丢掉前四包后继续打洞，以及禁止这些 UDP 探测且普通直连不可用时回退到中继。对每轮成功打洞，检查画面数据确实经过映射端口并能在断线后切到中继。测试不访问公网 STUN，不更改系统路由或防火墙。
-- `--managed` 通过临时管理员页面测试配置范围、错误配置回退、关闭中继、按账号计数、服务重启、备份恢复、撤销授权、日志与审计关联，并检查敏感值没有写入日志。故意提交错误配置时会看到服务就绪失败的提示。配合 0.1.1 样本时，还会从迁移前的 v1 快照恢复。
+- `--managed` 通过临时管理员页面测试配置范围、错误配置回退、关闭中继、按账号计数、服务重启、备份恢复、撤销授权、日志与审计关联，并检查敏感值没有写入日志。故意提交错误配置时会看到服务就绪失败的提示。旧版 SQLite 恢复点历史不随离线迁移导入。
 
 这些测试覆盖传输和授权。屏幕采集、输入权限、跨网络可达性和 Rift 窗口行为需要各平台另行验证。
 
@@ -32,16 +35,22 @@ python3 -B tests/reign.py --with-bridge --portal
 
 要验证已经下载到本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
 
-测试升级时，可以在上述命令后追加 `--upgrade-from /path/to/previous-release`。两个目录都要包含各自的包和同一发布者的 `publisher.pub`。脚本先安装旧版本、签发授权，再升级并检查新服务代次和原有授权，最后按同样的流程检查连接与撤销。不要指定不受信任的目录。
+### 验证离线升级
 
-以下命令从本地可信的发布包目录测试升级和恢复，旧目录包含 0.1.1 或 0.2.0-pre.1 对应平台的包及原公钥。仅从 v1 清单升级时检查迁移前的恢复点。
+需要独立的 [Reign 0.4.0-pre.1](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1) 宿主。下例将旧源码解到空的临时目录。若使用 `ROUTE_SDK_DIR`，旧宿主需单独使用 Route SDK 1.0.0-pre.2，Remote 与新版宿主使用 1.0.0-pre.3。
 
 ```sh
+export REMOTE_TEST_LEGACY="$PWD/target/lab/Reign-04"
+mkdir -p "$REMOTE_TEST_LEGACY"
+git -C ../Reign archive v0.4.0-pre.1 | tar -x -C "$REMOTE_TEST_LEGACY"
+env -u ROUTE_SDK_DIR cargo build --locked --manifest-path "$REMOTE_TEST_LEGACY/Cargo.toml" -p reign -p reign-package --bins
 python3 -B tests/reign.py --portal --with-bridge --nat --managed \
-  --upgrade-from /path/to/previous-release --package-dir dist
+  --upgrade-from /path/to/0.2.0-pre.2 --package-dir dist
 ```
 
-签名前可用 `--previous-sample /path/to/remote-server-0.1.1-linux-amd64.reign` 替换两个目录参数，并按测试机替换架构。脚本会先匹配已知 SHA-256，再用同一临时密钥封装旧样本和新程序。GitHub Actions 的 `linux-published` 则在两种架构上分别以 0.1.1 和 0.2.0-pre.1 为起点，直接验证公开签名包。
+两个发行目录都需要同一可信发布者的 `publisher.pub` 及对应平台的包。追加 `--from-v1 /path/to/remote-server-0.1.1-linux-amd64.reign` 可以从 v1 开始，按实际架构替换文件名。脚本在旧宿主上升级到 v2，配置策略并产生一条真实失败记录。停机后用新版迁移脚本导出原卷，执行 `import-legacy` 到新库，确认旧包被拒、原授权失效、个人空间和计数保留、旧行全部消费，再复测新服务。请勿指向真实部署目录。
+
+签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
 
 ## 0.2.0-pre.1 预发布验收
 

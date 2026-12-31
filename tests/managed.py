@@ -9,25 +9,39 @@ import subprocess
 import urllib.parse
 import zipfile
 
-# Unmodified public Remote 0.1.1 fixtures. Inspect only the released bytes.
+# Published v1 and v2 fixtures, pinned before resigning with a disposable key.
 PREVIOUS = {
-    "linux-amd64": "025a16ef6a69cbd24c93c2456239c61aaef28c4e8ddb7f76a05cc84e1a826406",
-    "linux-arm64": "ea00eec48428e663645288ef6c3f78d30e04a84a88cb354778991835c2d9554e",
-    "macos-arm64": "afd907cffe031256239f771bd04129bba025d4f1a333be38c69307d68c8646a8",
+    "linux-amd64": (
+        "4bec3766df2f8e0c6cc4de922a6f9615627185d4401bfae1cd2386cdc9d4a61d",
+        "025a16ef6a69cbd24c93c2456239c61aaef28c4e8ddb7f76a05cc84e1a826406",
+    ),
+    "linux-arm64": (
+        "2d730da5e1ba90eab6c3a03ad75a3e6cdb64bfe93747836a24c1a11ed175ad50",
+        "ea00eec48428e663645288ef6c3f78d30e04a84a88cb354778991835c2d9554e",
+    ),
+    "macos-arm64": (
+        "7a945d1329c16b88fe27caf3f1c6e1acd3628a0c0c2dc234ce6a961f6fabc795",
+        "afd907cffe031256239f771bd04129bba025d4f1a333be38c69307d68c8646a8",
+    ),
 }
 
 
-def previous_sample(tmp, source, target, pack, key):
+def previous_sample(tmp, source, target, pack, key, name="previous"):
     """Sign the known prior binary with the same ephemeral test key as the candidate."""
     raw = source.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != PREVIOUS[target] or raw[:8] != b"REIGNPK1":
-        raise ValueError("Need the published v0.1.1 package for this test platform")
-    old = tmp / "legacy"
+    if (
+        hashlib.sha256(raw).hexdigest() not in PREVIOUS[target]
+        or raw[:8] != b"REIGNPK1"
+    ):
+        raise ValueError(
+            "Need the published v0.1.1 or v0.2.0-pre.2 package for this test platform"
+        )
+    old = tmp / (name + "-unpacked")
     old.mkdir()
     with zipfile.ZipFile(io.BytesIO(raw[8:-64])) as archive:
         assert archive.read("platform").decode() == target
-        for name in ("service.toml", "clients.toml"):
-            (old / name).write_bytes(archive.read(name))
+        for entry in ("service.toml", "clients.toml"):
+            (old / entry).write_bytes(archive.read(entry))
         binary = old / "server"
         binary.write_bytes(archive.read("bin/server"))
         binary.chmod(0o700)
@@ -44,7 +58,7 @@ def previous_sample(tmp, source, target, pack, key):
             "--key",
             key,
             "--out",
-            tmp / "previous.reign",
+            tmp / (name + ".reign"),
         ],
         stdout=subprocess.DEVNULL,
         check=True,
@@ -52,18 +66,15 @@ def previous_sample(tmp, source, target, pack, key):
     )
 
 
-def migrated_from_v1(previous):
-    """A v2 patch update has no v1 pre-migration snapshot to restore."""
-    if not previous:
-        return False
+def legacy_version(previous):
     with zipfile.ZipFile(io.BytesIO(previous[8:-64])) as archive:
         manifest = archive.read("service.toml")
     version = re.search(rb"^manifest_version\s*=\s*(\d+)\s*$", manifest, re.MULTILINE)
     assert version and version[1] in (b"1", b"2")
-    return version[1] == b"1"
+    return int(version[1])
 
 
-def exercise(admin, csrf, previous, configure, data_fields, with_clients):
+def exercise(admin, csrf, configure, data_fields, with_clients):
     import e2e
     from services import HOME, exported, wait_for
 
@@ -79,7 +90,7 @@ def exercise(admin, csrf, previous, configure, data_fields, with_clients):
 
     def running():
         wait_for(admin, lambda html: "运行中" in html)
-        assert "SQLite · 结构 1" in admin.call(page)
+        assert "PostgreSQL · 结构 1" in admin.call(page)
 
     def restore(point):
         admin.call(
@@ -122,20 +133,6 @@ def exercise(admin, csrf, previous, configure, data_fields, with_clients):
             ("relay.attach", "relay.attach"),
         }
         print("PASS  both approvals and encrypted relay attachment audited", flush=True)
-    if migrated_from_v1(previous):
-        html = admin.call(page)
-        assert "迁移前" in html and "恢复时迁移" in html
-        restore(e2e.Inputs(html).values["backup"])
-        admin.route(services, status=401, token=token)
-        token = admin.tokens(scope, client)["access_token"]
-        assert (
-            admin.route(services, token=token)["services"][0]["service_id"] == "remote"
-        )
-        print(
-            "PASS  v1 restore into v2, no invitation restored, old OAuth revoked",
-            flush=True,
-        )
-
     password = secrets.token_urlsafe(24)
     admin.call(
         "/admin/users",
@@ -205,7 +202,7 @@ def exercise(admin, csrf, previous, configure, data_fields, with_clients):
     second.route(services, status=401, token=grant)
     assert miss(second.tokens(scope, client)["access_token"]) == "BUSY"
     print(
-        "PASS  backup and restore of SQLite and settings, service restart, grants invalidated",
+        "PASS  backup and restore of PostgreSQL and settings, service restart, grants invalidated",
         flush=True,
     )
 

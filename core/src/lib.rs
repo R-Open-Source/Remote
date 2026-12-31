@@ -4,8 +4,9 @@ mod account;
 mod bridge;
 mod media;
 mod session;
+mod trust;
 
-use account::Account;
+use account::{Account, Pending};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reign_client::route;
@@ -15,6 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tokio::sync::{mpsc, watch};
+use trust::Store;
 
 const MAX_JPEG: usize = 2_000_000;
 
@@ -38,9 +40,7 @@ impl Ui {
                 if event["phase"] != "live" {
                     out.frame = None;
                 }
-                out.events.retain(|v| {
-                    v["type"] != "state" && (event["phase"] == "login" || v["type"] != "openUrl")
-                });
+                out.events.retain(|v| v["type"] != "state");
             }
             Some("stopCapture") => {
                 out.mobile = None;
@@ -117,21 +117,21 @@ pub struct Client {
 impl Client {
     /// The caller must have entered a Tokio runtime.
     pub fn start(platform: &'static str) -> Self {
-        Self::create(platform, Connectivity::Automatic)
+        Self::create(platform, Connectivity::Automatic, Store::default())
     }
 
     /// No local interfaces, as on an isolated network. Never selectable from the UI.
     #[doc(hidden)]
     pub fn without_interfaces_for_test(platform: &'static str) -> Self {
-        Self::create(platform, Connectivity::Isolated)
+        Self::create(platform, Connectivity::Isolated, Store::default())
     }
 
     #[doc(hidden)]
     pub fn constrained_for_test(platform: &'static str, network: Connectivity) -> Self {
-        Self::create(platform, network)
+        Self::create(platform, network, Store::default())
     }
 
-    fn create(platform: &'static str, network: Connectivity) -> Self {
+    fn create(platform: &'static str, network: Connectivity, store: Store) -> Self {
         let ui = Ui::default();
         let (idle, rx) = mpsc::channel(4);
         let (cancel, stops) = watch::channel(String::new());
@@ -156,6 +156,8 @@ impl Client {
             closed,
             network,
             account: None,
+            pending: None,
+            store,
         };
         tokio::spawn(driver.run(rx, stops));
         client
@@ -185,7 +187,9 @@ impl Client {
                     let _ = dispatch.idle.try_send(Action::Command(cmd));
                 }
             }
-            "login" | "host" | "join" if dispatch.active.is_none() => {
+            "login" | "trust" | "authenticate" | "deviceKey" | "forget" | "host" | "join"
+                if dispatch.active.is_none() =>
+            {
                 let _ = dispatch.idle.try_send(Action::Command(cmd));
             }
             "approve" | "input" | "rift" => {
@@ -259,6 +263,8 @@ struct Driver {
     closed: route::CancellationToken,
     network: Connectivity,
     account: Option<Account>,
+    pending: Option<Pending>,
+    store: Store,
 }
 
 impl Driver {
@@ -270,25 +276,61 @@ impl Driver {
         });
         if let Some(account) = &self.account {
             state["phase"] = "idle".into();
-            state["issuer"] = account.issuer.clone().into();
+            state["issuer"] = account.address().into();
             state["user"] = account.user.clone().into();
         }
         state
     }
 
     fn idle(&self, msg: &str) {
-        let state = self.snapshot();
-        self.ui.0.lock().unwrap().exporting = self.account.as_ref().map(Account::export);
-        self.ui.state(&state, state["phase"].as_str().unwrap(), msg);
+        let mut state = self.snapshot();
+        let mut message = msg;
+        if let Some(pending) = &self.pending {
+            pending.render(&mut state);
+        } else if self.account.is_none() {
+            match self.store.summary() {
+                Ok((last, public, bound)) => {
+                    state["savedAddress"] = last.into();
+                    state["devicePublic"] = public.into();
+                    state["boundId"] = bound.into();
+                }
+                Err(_) if message.is_empty() => {
+                    message = "无法读取本机配对信息，请检查应用存储权限"
+                }
+                Err(_) => (),
+            }
+        }
+        self.ui.0.lock().unwrap().exporting = self
+            .account
+            .as_ref()
+            .filter(|_| self.platform == "iOS")
+            .and_then(Account::export);
+        self.ui
+            .state(&state, state["phase"].as_str().unwrap(), message);
+    }
+
+    async fn cancel_login(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            pending.cancel().await;
+        }
     }
 
     async fn run(mut self, mut rx: mpsc::Receiver<Action>, mut stops: watch::Receiver<String>) {
         self.idle("");
         loop {
+            let deadline = self.pending.as_ref().map(|p| p.deadline);
             let action = tokio::select! {
                 biased;
                 _ = self.closed.cancelled() => break,
-                _ = stops.changed() => { self.idle(&stops.borrow_and_update()); continue; }
+                _ = stops.changed() => {
+                    let message = stops.borrow_and_update().clone();
+                    self.cancel_login().await;
+                    self.idle(&message); continue;
+                }
+                _ = async { if let Some(time)=deadline { tokio::time::sleep_until(time).await; } }, if deadline.is_some() => {
+                    self.cancel_login().await;
+                    self.idle("登录已超时，请重新连接"); continue;
+                }
                 action = rx.recv() => match action { Some(a) => a, None => break },
             };
             let (tx, actions) = mpsc::channel(128);
@@ -303,6 +345,9 @@ impl Driver {
                     Err(e) => format!("{e}"),
                 }
             };
+            if self.account.as_ref().is_some_and(Account::invalidated) {
+                self.account = None;
+            }
             self.dispatch.lock().unwrap().active = None;
             self.idle(&message);
         }
@@ -311,27 +356,47 @@ impl Driver {
     async fn execute(&mut self, action: Action, actions: mpsc::Receiver<Value>) -> Result<()> {
         let cmd = match action {
             Action::Import(text) => {
-                ensure!(self.account.is_none(), "请先退出当前账号");
-                self.account = Some(Account::import(self.platform, &text).await?);
+                ensure!(
+                    self.account.is_none() && self.pending.is_none(),
+                    "请先退出当前账号"
+                );
+                self.account = Some(Account::import(self.platform, &self.store, &text).await?);
                 return Ok(());
             }
             Action::Command(cmd) => cmd,
         };
         match cmd["type"].as_str() {
-            Some("login") if self.account.is_none() => {
-                let issuer = cmd["issuer"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .trim_end_matches('/');
-                let mut state = self.snapshot();
-                state["issuer"] = issuer.into();
-                self.ui
-                    .state(&state, "login", "请在系统浏览器完成 Reign 授权");
-                self.account = Some(Account::login(self.platform, issuer, &self.ui).await?);
+            Some("deviceKey") if self.account.is_none() && self.pending.is_none() => self
+                .store
+                .device_key()
+                .await
+                .context("生成或保存设备密钥失败"),
+            Some("forget") if self.account.is_none() && self.pending.is_none() => {
+                ensure!(cmd["confirm"] == true, "请确认清除本机配对记录");
+                self.store.forget().context("清除本机配对记录失败")
+            }
+            Some("login") if self.account.is_none() && self.pending.is_none() => {
+                self.ui.state(&self.snapshot(), "login", "正在连接 Reign");
+                self.pending = Some(Pending::start(self.platform, &self.store, &cmd).await?);
+                Ok(())
+            }
+            Some("trust" | "authenticate") if self.account.is_none() => {
+                ensure!(
+                    self.pending.as_ref().is_some_and(|p| p.matches(&cmd)),
+                    "请重新确认当前登录请求"
+                );
+                let pending = self.pending.take().context("请先连接服务器")?;
+                if cmd["type"] == "trust" {
+                    self.ui.state(&self.snapshot(), "login", "正在获取授权信息");
+                    self.pending = Some(pending.trust(self.platform, &self.store, &cmd).await?);
+                } else {
+                    self.ui.state(&self.snapshot(), "login", "正在登录 Reign");
+                    self.account = Some(pending.approve(cmd).await?);
+                }
                 Ok(())
             }
             Some("logout") => {
+                self.cancel_login().await;
                 self.ui.0.lock().unwrap().exporting = None;
                 if let Some(a) = self.account.take() {
                     a.logout()
@@ -340,7 +405,7 @@ impl Driver {
                 }
                 Ok(())
             }
-            Some("host" | "join") => {
+            Some("host" | "join") if self.pending.is_none() => {
                 let mut state = self.snapshot();
                 let host = cmd["type"] == "host";
                 let code = if host {

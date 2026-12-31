@@ -37,21 +37,138 @@
 
   const issuer = el("issuer");
   let firstSnapshot = true;
+  let pairing = false;
+  const pinValue = id => el(id).value.replace(/\s/g, "");
+  const validPin = pin => /^[0-9a-f]{64}$/i.test(pin);
+
+  function switchPairing(active) {
+    pairing = active;
+    show("direct", !active);
+    show("pairing", active);
+    show("forgetWarning", false);
+    el("setup").dataset.phase = active ? "pairing" : "offline";
+    if (!active) {
+      el("offer").value = "";
+      el("pairPin").value = "";
+    }
+    status("");
+    window.scrollTo(0, 0);
+  }
+
   el("signin").onsubmit = event => {
     event.preventDefault();
-    const value = issuer.value.trim().replace(/\/+$/, "");
-    try {
-      const url = new URL(value);
-      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-      if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw Error();
-      if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw Error();
-      issuer.value = url.origin;
-      send("login", { issuer: url.origin });
-    } catch {
-      status("请输入 Reign 的 HTTPS 根地址。本机调试可使用 http://localhost:8780。", true);
+    if (state.phase !== "offline" || pairing) return;
+    const value = issuer.value.trim();
+    const address = value.includes("://") ? value : "route://" + value;
+    // The SDK validates the actual address. Never forward account URLs,
+    // credentials, query strings, or an unbound permanent ID for discovery.
+    if (!/^route:\/\/[^\s/?#@]+$/.test(address) && !(state.boundId && address === state.boundId)) {
+      status("请输入 Route 地址，例如 route://192.168.1.50:8788。永久 ID 需要先在本机配对。", true);
       issuer.focus();
+      return;
+    }
+    issuer.value = address;
+    send("login", { issuer: address });
+  };
+
+  el("showPairing").onclick = () => {
+    switchPairing(true);
+    if (!state.devicePublic) send("deviceKey");
+  };
+  el("backDirect").onclick = () => switchPairing(false);
+  el("copyPublic").onclick = async () => {
+    const field = el("devicePublic");
+    if (!field.value) return;
+    field.focus();
+    field.select();
+    try {
+      if (!document.execCommand("copy")) throw Error();
+      notice("已复制本机公钥");
+    } catch {
+      notice("已选中公钥，请手动复制");
     }
   };
+  el("useId").onclick = () => { issuer.value = state.boundId; };
+  el("forget").onclick = () => show("forgetWarning", true);
+  el("cancelForget").onclick = () => show("forgetWarning", false);
+  el("confirmForget").onclick = () => {
+    show("forgetWarning", false);
+    send("forget", { confirm: true });
+  };
+
+  el("importPairing").onsubmit = event => {
+    event.preventDefault();
+    if (!pairing || state.phase !== "offline") return;
+    const offer = el("offer").value.trim(), pin = pinValue("pairPin");
+    if (!state.devicePublic || !offer || new TextEncoder().encode(offer).length > 16384) {
+      return status("请粘贴管理员为本机签发的完整配对配置，最大 16 KiB。", true);
+    }
+    if (!validPin(pin)) return status("请输入管理员提供的 64 位配对指纹。", true);
+    send("login", { offer, pin });
+  };
+  el("verifyServer").onsubmit = event => {
+    event.preventDefault();
+    if (state.phase !== "trust") return;
+    const pin = pinValue("operatorPin");
+    if (!validPin(pin)) return status("请输入管理员提供的 64 位服务器指纹。", true);
+    el("operatorPin").value = "";
+    send("trust", { attempt: state.attempt, pin });
+  };
+  el("authorize").onsubmit = event => {
+    event.preventDefault();
+    if (state.phase !== "credentials") return;
+    const username = el("username").value.trim(), password = el("password").value;
+    if (!username || !password) return status("请输入账号和密码。", true);
+    el("password").value = "";
+    send("authenticate", { attempt: state.attempt, username, password });
+  };
+
+  function renderLogin(page, mobile) {
+    if (page === "offline") {
+      if (firstSnapshot || (state.savedAddress && !state.message && !pairing)) {
+        issuer.value = state.savedAddress || (mobile ? "" : "route://localhost:8788");
+      } else if (!state.savedAddress && !state.devicePublic && !state.message &&
+                 issuer.value.startsWith("route://id/")) {
+        issuer.value = "";
+      }
+      firstSnapshot = false;
+      if (pairing) el("setup").dataset.phase = "pairing";
+      show("forget", Boolean(state.savedAddress || state.devicePublic));
+      show("useId", Boolean(state.boundId && state.savedAddress !== state.boundId));
+      el("devicePublic").value = state.devicePublic || "";
+      el("copyPublic").disabled = !state.devicePublic;
+      text("showPairing", state.devicePublic ? "查看公钥与配对配置" : "使用设备配对");
+    } else if (page === "login") {
+      text("progress", state.message || "正在连接 Reign");
+    } else if (page === "trust" || page === "credentials") {
+      if (pairing) {
+        switchPairing(false);
+        el("setup").dataset.phase = page;
+      }
+      all(".endpoint").forEach(item => { item.textContent = state.issuer; });
+      el("serverPin").replaceChildren(...(state.serverPin?.match(/.{1,8}/g) || []).map(group => {
+        const part = document.createElement("span");
+        part.textContent = group;
+        return part;
+      }));
+      if (page === "credentials") {
+        text("authTitle", state.application + " 请求以下权限");
+        el("scopes").replaceChildren(...state.permissions.map(permission => {
+          const item = document.createElement("li");
+          item.textContent = permission.label;
+          item.title = permission.id;
+          return item;
+        }));
+      }
+    }
+    if (page !== "credentials") {
+      el("username").value = "";
+      el("password").value = "";
+      el("scopes").replaceChildren();
+    }
+    if (page !== "trust") el("operatorPin").value = "";
+  }
+
   el("join").onsubmit = event => {
     event.preventDefault();
     const code = el("code").value.replace(/\s/g, "");
@@ -66,6 +183,7 @@
   el("logout").onclick = () => send("logout");
   all(".stop").forEach(button => button.onclick = () => {
     if (viewing()) release();
+    el("password").value = "";
     send("stop");
   });
 
@@ -122,7 +240,7 @@
       return;
     }
 
-    for (const section of ["offline", "login", "idle", "waiting", "verify", "connecting", "sharing"]) {
+    for (const section of ["offline", "login", "trust", "credentials", "idle", "waiting", "verify", "connecting", "sharing"]) {
       show(section, page === section);
     }
     if (previous.phase !== state.phase) {
@@ -132,10 +250,7 @@
       if (page !== "idle") el("code").value = "";
     }
     const mobile = ["iOS", "Android"].includes(state.platform);
-    // The desktop example points to a local Reign installation. A phone
-    // normally connects to a published HTTPS address, not to its own loopback.
-    if (firstSnapshot && mobile && issuer.value === issuer.defaultValue) issuer.value = "";
-    firstSnapshot = false;
+    renderLogin(page, mobile);
     el("localIcon").setAttribute("href", mobile ? "#phone" : "#screen");
     text("localName", state.platform || "本机");
     show("broadcast", state.platform === "iOS");
@@ -163,7 +278,7 @@
     }
     // The login and verification instructions are already present in the form.
     const duplicate = ["login", "verify", "sharing"].includes(page) || (page === "waiting" && state.code);
-    status(duplicate ? "" : state.message, ["offline", "idle"].includes(page));
+    status(duplicate ? "" : state.message, ["offline", "idle", "credentials", "trust"].includes(page));
   }
 
   // One decode in flight, one replaceable latest frame. A late callback must

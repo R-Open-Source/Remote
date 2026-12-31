@@ -1,7 +1,7 @@
 // Base settings for the app and upload extension. Change the product ID here.
 REMOTE_BUNDLE_ID = io.github.ayasukaran.remote
-MARKETING_VERSION = 0.2.0
-CURRENT_PROJECT_VERSION = 4
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 5
 SDKROOT = iphoneos
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator

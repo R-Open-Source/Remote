@@ -15,7 +15,7 @@ rustup target add x86_64-pc-windows-msvc
 .\apps\windows\build.ps1
 ```
 
-脚本按根目录锁文件构建 `remote_core.dll`，发布 WinForms 应用，压缩后重新解压，使用临时 WebView2 配置运行 `--smoke-test`。自检检查授权 URL 和命令限制，要求页面发出 ready，Rust 返回 Windows 未登录状态，页面收到并处理此状态。测试不会登录账号、截屏或控制其他设备。只有测试通过，脚本才替换 `dist\Remote-Windows-x64.zip` 并显示 SHA-256。可对已经解压的程序再次执行自检。
+脚本按根目录锁文件构建 `remote_core.dll`，发布 WinForms 应用，压缩后重新解压，使用临时 WebView2 配置运行 `--smoke-test`。自检检查登录步骤和命令限制，要求页面发出 ready，Rust 返回 Windows 未登录状态，页面收到并处理此状态。测试不会登录账号、截屏或控制其他设备。只有测试通过，脚本才替换 `dist\Remote-Windows-x64.zip` 并显示 SHA-256。可对已经解压的程序再次执行自检。
 
 ```powershell
 $test = Start-Process .\Remote.exe -ArgumentList '--smoke-test' -PassThru -Wait
@@ -26,4 +26,4 @@ $test.ExitCode
 
 ## 实现边界
 
-页面、样式和脚本编入应用资源。WebView2 只解析这些本地资源，禁止外部导航、下载、新窗口、子框架和脚本调用主机对象。系统浏览器只会打开 Rust 登录流程生成的同源 Reign 授权地址。Remote 的 Route 连接、画面采集、输入验证和 Rift 调用都由 Rust 核心执行。桌面端没有本地 HTTP 服务。
+页面、样式和脚本编入应用资源。WebView2 只解析这些本地资源，禁止外部导航、下载、新窗口、子框架和脚本调用主机对象。首次核对管理员指纹后在应用内登录。配对记录保存在当前用户的 `LocalAppData\Ran\Remote\Reign` 目录，与 WebView2 资料隔离。Remote 的 Route 连接、画面采集、输入验证和 Rift 调用都由 Rust 核心执行。桌面端没有本地 HTTP 服务。

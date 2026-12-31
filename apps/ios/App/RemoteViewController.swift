@@ -1,18 +1,15 @@
-import SafariServices
 import UIKit
 import WebKit
 
 final class RemoteViewController: UIViewController, WKNavigationDelegate,
-                                  WKScriptMessageHandler, SFSafariViewControllerDelegate {
+                                  WKScriptMessageHandler {
     private let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ui")!.absoluteURL.standardizedFileURL
     private var web: WKWebView!
     private var poll: Timer?
     private var sendingFrame = false
     private var pendingFrame: Message?
     private var phase = ""
-    private var issuer = ""
     private var controlling = false
-    private weak var oauth: SFSafariViewController?
     private var stopCapture: (() -> Void)?
     private var listener: BroadcastPipe?
     private var pipe: BroadcastPipe?
@@ -110,7 +107,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
             }
             #endif
             beginBroadcast()
-        case "login", "join", "approve", "input", "rift":
+        case "login", "trust", "authenticate", "deviceKey", "forget", "join", "approve", "input", "rift":
             if pipe == nil && listener == nil { Bridge.send(command) }
         default:
             break
@@ -123,9 +120,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
             case "state":
                 phase = event["phase"] as? String ?? ""
                 if phase != "live" { pendingFrame = nil }
-                issuer = event["issuer"] as? String ?? ""
                 controlling = phase == "live" && event["role"] as? String == "viewer" && event["control"] as? Bool == true
-                if phase != "login" { oauth?.dismiss(animated: true) }
                 if phase != "idle" && (listener != nil || pipe != nil) { endBroadcast() }
                 if pipe == nil { emit(event) }
             case "frame":
@@ -137,8 +132,6 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
             case "stopCapture":
                 stopCapture?()
                 stopCapture = nil
-            case "openUrl":
-                openAuthorization(event["url"] as? String)
             default:
                 break
             }
@@ -156,26 +149,6 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                                 in: nil, in: .page) { [weak self] _ in
             if frame { self?.sendingFrame = false }
         }
-    }
-
-    // Keep our loopback PKCE listener runnable while the system Safari UI owns the login.
-    private func openAuthorization(_ text: String?) {
-        guard phase == "login", oauth == nil, let text, let url = URL(string: text),
-              let origin = URL(string: issuer), url.host == origin.host, url.port == origin.port,
-              url.user == nil, url.password == nil, url.scheme == origin.scheme,
-              url.path == "/oauth/authorize", url.scheme == "https" ||
-              (url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(url.host ?? "")) else {
-            Bridge.stop()
-            return
-        }
-        let browser = SFSafariViewController(url: url)
-        browser.delegate = self
-        oauth = browser
-        present(browser, animated: true)
-    }
-
-    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-        if phase == "login" { Bridge.stop() }
     }
 
     private func beginCapture() {

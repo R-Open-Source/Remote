@@ -21,7 +21,13 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        remote_start("macOS")
+        if check {
+            remote_start("macOS")
+        } else {
+            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("io.github.ayasukaran.remote/Reign", isDirectory: true)
+            remote_start_at("macOS", folder.path)
+        }
         installMenus()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -86,7 +92,8 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
               json.utf8.count <= 32 * 1024,
               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = object["type"] as? String,
-              ["ready", "login", "logout", "host", "join", "approve", "stop", "input", "rift"].contains(type)
+              ["ready", "login", "trust", "authenticate", "deviceKey", "forget",
+               "logout", "host", "join", "approve", "stop", "input", "rift"].contains(type)
         else { return }
         if type == "ready", timer == nil {
             let poll = Timer(timeInterval: 0.024, target: self, selector: #selector(pump),
@@ -108,18 +115,6 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let type = event["type"] as? String else { fail(); return }
             switch type {
-            case "openUrl":
-                guard !check, let raw = event["url"] as? String, let url = URL(string: raw),
-                      let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
-                      url.path == "/oauth/authorize", url.fragment == nil,
-                      url.scheme == "https" || (url.scheme == "http" &&
-                        ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host)),
-                      NSWorkspace.shared.open(url)
-                else {
-                    stop()
-                    events.append(["type": "notice", "message": "无法打开 Reign 授权页，请检查地址和默认浏览器。"])
-                    continue
-                }
             case "state":
                 let sharing = (event["phase"] as? String) == "live" && (event["role"] as? String) == "host"
                 showStopButton(sharing)

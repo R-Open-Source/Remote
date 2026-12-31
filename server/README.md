@@ -2,7 +2,7 @@
 
 [构建签名包并安装到 Reign](PACKAGING.md) · [服务清单](service.toml) · [客户端清单](clients.toml)
 
-本仓库的 `server/` 遵循 [Reign v0.4.0-pre.1 接入规范 v2](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
+本仓库的 `server/` 遵循 [Reign v0.5.0-pre.3 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.0-pre.3/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
 
 ## 数据与配置
 
@@ -15,14 +15,15 @@
 | `stun_server` | 空 | 可选 IPv4 公网映射探测服务。填写主机名或 IPv4 加端口，例如 `stun.example.net:3478`。端口范围 1024–65535，不接受协议前缀、路径或凭据。留空不联系外部探测服务 |
 | `allow_relay` | true | 允许直连失败或中断时切换到加密中继。关闭后仍可通过 Reign 配对，直连失败就结束共享 |
 
-- **数据库**使用 SDK 分配的 `ServiceDb`。SQLite 结构版本为 1。仅保存签发者、账号、个人空间、失败窗口起点与次数，按空间独立计数。更换客户端、刷新令牌或重启服务不会重置窗口。过期记录在该账号下次尝试加入时处理。
+- **数据库**使用 SDK 分配的 `ServiceDb`。PostgreSQL 结构版本为 1，服务通过 SDK 重导出的 SQLx 执行异步参数化查询。使用按个人空间划分的事务锁串行处理并发加入请求，即使此前没有错误记录也不会漏计。仅保存签发者、账号、个人空间、失败窗口起点与次数，按空间独立计数。更换客户端、刷新令牌或重启服务不会重置窗口。过期记录在该账号下次尝试加入时处理。
 - **文件和缓存**按需在 Reign 清单中声明。Remote 无需持久文件或磁盘缓存，故 `files` 和 `cache` 都关闭。共享码、房间、确认状态和转发队列只驻留在内存，服务不保存画面、按键或终端内容。
 - **日志与审计**由 Reign 管理。结构化日志默认 info、14 天、16 MiB，管理员可覆盖。可用请求 ID 关联 Route 记录和 `session.invite`、`session.join`、`session.approve`、`session.deny`、`relay.attach` 等事件。中继在转交首个密文分片前等待审计确认。审计未确认时停止操作并报告 `OUTCOME_UNKNOWN`，不会自动重放。
-- **备份与恢复**由 Reign 管理。Remote 0.1.1 使用 v1 清单且没有持久文件。新包保持发布者、服务 ID、客户端和授权范围，声明 `migrate_from = [1]`。迁移前建立备份，切换到数据版本 2。恢复时用当前签名程序迁入旧格式，恢复成功后旧授权失效。恢复不会找回共享码或控制权限。
+- **备份与恢复**由 Reign 管理。当前业务数据版本为 3，`migrate_from = [2]`。旧卷先离线迁移，再由同一发布者的 v3 包在候选库启动时处理 `reign_legacy_rows`。按顺序每批最多 256 行，校验表名、列、签发者与账号派生的空间、时间戳和计数范围，在一个事务内写入并消费全部记录。未知结构、重复项或行数不符时中止发布，保留待迁移数据。恢复不包含共享码、控制权限或旧版恢复点历史。
+- **升级路径**见[打包安装说明](PACKAGING.md#从旧版升级)。使用 0.1.1 的用户需先在 Reign 0.4 上升级到 Remote 0.2.0-pre.2。Reign 0.5 对旧 v1 服务统一要求保留文件区域，而 Remote 不需要文件存储。
 
 ## 接入顺序
 
-1. 两端通过系统浏览器向同一 Reign 实例申请授权。桌面和移动客户端分别使用 `remote-desktop`、`remote-mobile`，清单允许 PKCE 和设备码授权。业务权限为 `remote:connect`，读取账号资料和申请刷新令牌分别使用 `profile`、`offline_access`。
+1. 桌面端和移动端分别使用 `remote-desktop`、`remote-mobile`。两个客户端都声明 `native_login = true`，保留原 OAuth 回调和设备码登记。当前应用通过 `NativeClient` 完成 Route 原生登录。验证直连根证书或设备配对后，申请 `profile`、`offline_access` 和 `remote:connect`。
 2. 两端分别通过 `reign-client` 建立认证的 Route 连接，用 `core / 1 / services.list` 确认可用操作，再打开 `remote / 1 / session.attach`。主机先登记一次性共享码。操作方输入同一共享码后，服务核对双方的签发方、账号、个人空间和实例代次。每条 Route 连接同时只允许一个活动角色。
 3. 服务撮合后，双方交换本次会话的公开证书，用户核对指纹并在被控设备确认权限。配对成功本身不授权屏幕捕获、输入或调用 Rift。这些动作由被控设备执行并校验。
 4. 保持信令流和网关授权，先尝试 Route 对等直连。只有直连不可达时，双方才在各自原连接上打开 `remote / 1 / relay.attach`。中继仅连接已配对的两个端点，应用在中继流内执行独立的双向 TLS 握手，核验已确认的对端证书。屏幕、输入和 Rift 操作都通过端到端通道传输。证书或权限校验失败时结束连接。
@@ -30,7 +31,7 @@
 
 ## Route 操作
 
-两者均为 `bidi`，OPEN 预算上限 5 秒，空闲上限 60 秒，流寿命上限 1 小时，同时受到 Reign 授权租约和访问令牌剩余时间限制。持有刷新令牌的客户端在过期前通过 OAuth 刷新并对原 Route 连接发起 REAUTH。网关须支持活动流续期。刷新或重认证失败时关闭会话。iOS 的独立广播扩展只获得短期访问令牌，到期后需要重新发起。
+两者均为 `bidi`，OPEN 预算上限 5 秒，空闲上限 60 秒，流寿命上限 1 小时，同时受到 Reign 授权租约和访问令牌剩余时间限制。持有刷新令牌的客户端在过期前通过 NativeClient 刷新并对原 Route 连接发起 REAUTH。网关须支持活动流续期。刷新或重认证失败时关闭会话。iOS 的独立广播扩展只获得短期访问令牌，到期后需要重新发起。
 
 | 操作 | 编码和保护 | 消息上限 | 每方向速率上限 |
 | --- | --- | ---: | ---: |

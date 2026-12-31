@@ -1,6 +1,6 @@
 # Remote 服务端签名包
 
-Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使用公开的 Reign 0.4.0-pre.1 SDK、Route/1、Rust、C 编译器及 CMake。服务端最低要求 Reign 0.4.0-pre.1。若要自行编译签名工具，可将 [Reign 源码](https://github.com/R-Open-Source/Reign/tree/v0.4.0-pre.1) 放在 `../Reign`。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
+Remote 使用 Reign 受管服务。以下命令从 `Remote/` 执行。构建使用公开的 Reign 0.5.0-pre.3 SDK、Route/1、Rust、C 编译器及 CMake。服务端最低要求 Reign 0.5.0-pre.3。若要自行编译签名工具，可将 [Reign 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.0-pre.3) 放在 `../Reign`。安装到 Reign 容器时，按容器的 Linux 架构选择服务包。Mac 包仅用于原生运行的 Reign 联调。
 
 ## 已有签名包
 
@@ -67,10 +67,20 @@ done
 
 1. 在 Reign 的 `publishers` 配置数组中加入已核验的公钥，或将其加入进程环境变量 `REIGN_PUBLISHERS` 的逗号分隔公钥列表。保留其他可信发布者。配置变更后重启 Reign。
 2. 管理员打开「服务中心 → 导入签名包」，上传与宿主平台匹配的 `.reign`，核对发布者、版本和 `remote:connect` 权限，选择「批准并安装」。
-3. 确认状态切到「运行中」。Reign 负责启动子进程、注册两个 OAuth 客户端并转发 Route 流。默认私有部署下，设备通过各自的本机 `reign-portal` 完成浏览器登录，应用使用 OAuth 令牌连接 Route。也可对接已配置的 HTTPS 账号入口。受管服务的内部端口保持在回环地址。
+3. 状态显示「运行中」后，两个自有客户端可以通过 Route 原生登录。管理员从可信终端执行 `reign route-info` 核对指纹。支持直连、设备配对和目录，详见[登录与授权](../README.md#登录与授权)。管理后台仍可使用独立的管理 Portal。
 
-## 从 0.1.1 更新
+## 从旧版升级
 
-先将 Reign 升级到 v0.4.0-pre.1 或兼容新版。使用原发布者公钥，在「服务中心」导入新包并核对版本。等待活动调用结束后切换，或经用户同意主动断开本服务的调用。Reign 创建迁移前备份，在数据副本中初始化受管 SQLite 库，完成注册和健康检查后切换。更新未扩大授权范围，现有 OAuth 授权可继续使用。运行中的远控需要重新配对。
+| 当前部署 | 操作 |
+| --- | --- |
+| 新的 Reign 0.5.0-pre.3 | 在服务中心直接安装本版 v3 包 |
+| Reign 0.4 与 Remote 0.2.0-pre.1 或 pre.2（清单 v2） | 先离线迁移 Reign 卷，再在新服务中心安装本版 v3 包 |
+| Remote 0.1.1（清单 v1） | 保留原卷，在 Reign 0.4.0-pre.1 用原公钥更新到 [Remote 0.2.0-pre.2](https://github.com/R-Open-Source/Remote/releases/tag/v0.2.0-pre.2)，确认运行正常后再走 v2 迁移 |
 
-需要恢复时，在 Reign 后台选择 Remote 的对应恢复点，按提示确认服务 ID。使用当前签名程序恢复，成功后要重新登录。手动备份和配置变更都可能短暂中断共享，请安排在空闲时段。详细说明见[数据与配置](README.md)和[Reign 恢复手册](https://github.com/R-Open-Source/Reign/blob/v0.4.0-pre.1/docs/recovery.md)。
+Reign 0.5.0-pre.3 [将 v1 服务统一视为有文件存储](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/crates/reign-package/src/resources.rs#L161-L172)。即使 Remote 0.1.1 声明 `storage = "none"`，直接升级也会被拒绝。请在原来的 Reign 0.4 宿主上完成中间升级。已经导出 v1 卷时，保留该副本，使用原宿主和原卷副本完成中间升级后重新导出。不要改写数据库或清单来跳过宿主检查。
+
+1. 等待共享结束，停止旧 Reign 和全部组件。保存完整原卷快照、旧镜像、原 `issuer`、配置及原发布者公钥。按 [Reign 离线迁移步骤](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/recovery.md#从-sqlite-离线迁移)用新版 `migrate-sqlite.py` 导出只读副本。导出包含敏感数据，请限制访问权限。
+2. 为新宿主准备空目录、空的 PostgreSQL 17 或 18 数据库、原 `issuer` 和受信公钥。其他组件若声明持久文件，还需按 Reign 要求配置 S3。在新环境执行 `reign import-legacy --input <导出目录>`，不要提前运行 `init`。启动新宿主并重新签发管理入口。旧会话和授权不再有效。
+3. 在服务中心核对原服务归属，导入本版签名包。候选实例完成旧行转换、审计连接和健康检查后才接受业务流量。核对个人空间、共享错误额度和配置，重新登录两台客户端并发起测试共享。完成新卷备份与恢复演练前保留原卷。
+
+Reign 0.5 的备份与恢复使用当前签名程序。恢复成功后需要重新登录。跨清单版本回退时先停新版，再用原镜像和原卷恢复，新环境产生的写入不会自动回流。参考[数据与配置](README.md)和[恢复手册](https://github.com/R-Open-Source/Reign/blob/v0.5.0-pre.3/docs/recovery.md)。

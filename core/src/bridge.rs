@@ -1,9 +1,10 @@
-use crate::Client;
+use crate::{Client, Connectivity, trust::Store};
 use std::{
     ffi::{CStr, CString, c_char},
     sync::OnceLock,
 };
 use tokio::runtime::Runtime;
+use zeroize::Zeroizing;
 
 static CORE: OnceLock<(Runtime, Client)> = OnceLock::new();
 
@@ -27,6 +28,11 @@ fn output(value: Option<String>) -> *mut c_char {
 
 #[unsafe(no_mangle)]
 extern "C" fn remote_start(platform: *const c_char) {
+    remote_start_at(platform, std::ptr::null())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn remote_start_at(platform: *const c_char, directory: *const c_char) {
     CORE.get_or_init(|| {
         let platform = match text(platform).as_deref() {
             Some("macOS") => "macOS",
@@ -41,7 +47,11 @@ extern "C" fn remote_start(platform: *const c_char) {
             .unwrap();
         let client = {
             let _enter = runtime.enter();
-            Client::start(platform)
+            Client::create(
+                platform,
+                Connectivity::Automatic,
+                Store(text(directory).map(Into::into)),
+            )
         };
         (runtime, client)
     });
@@ -50,7 +60,7 @@ extern "C" fn remote_start(platform: *const c_char) {
 #[unsafe(no_mangle)]
 extern "C" fn remote_command(raw: *const c_char) {
     if let Some((_, client)) = CORE.get()
-        && let Some(s) = text(raw)
+        && let Some(s) = text(raw).map(Zeroizing::new)
         && let Ok(cmd) = serde_json::from_str(&s)
     {
         client.command(cmd);
@@ -70,7 +80,8 @@ extern "C" fn remote_poll() -> *mut c_char {
 extern "C" fn remote_free(value: *mut c_char) {
     if !value.is_null() {
         // Ownership was transferred by output(), and is returned exactly once.
-        drop(unsafe { CString::from_raw(value) });
+        let raw = unsafe { CString::from_raw(value) };
+        drop(Zeroizing::new(raw.into_bytes_with_nul()));
     }
 }
 

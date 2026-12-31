@@ -2,12 +2,14 @@
 //! Authenticated sessions, pins, codes and data-plane keys never enter a backup.
 use crate::rooms::{Device, Join, Registry, Side, Signal};
 use anyhow::{Result, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reign_service::{
-    Bootstrap, ServiceDb,
+    Bootstrap, PreviousData, ServiceDb,
     route::{self, CancellationToken, Code},
-    rusqlite::{OptionalExtension, Transaction, params},
+    sqlx,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Deserialize)]
@@ -52,42 +54,124 @@ pub(super) fn valid_endpoint(text: &str) -> bool {
         })
 }
 
-fn schema(tx: &Transaction<'_>) -> Result<()> {
-    tx.execute_batch(
-        "CREATE TABLE pairing_budget(
-           issuer TEXT NOT NULL, subject TEXT NOT NULL, space_id TEXT NOT NULL,
-           started INTEGER NOT NULL, misses INTEGER NOT NULL CHECK (misses BETWEEN 1 AND 60),
-           PRIMARY KEY(issuer,subject,space_id)
-         ) STRICT, WITHOUT ROWID;",
-    )?;
-    Ok(())
-}
+// Applied migration text is checked by the host SDK. Append new migrations.
+const SCHEMA_1: &str = "CREATE TABLE pairing_budget(
+    issuer TEXT NOT NULL, subject TEXT NOT NULL, space_id TEXT NOT NULL,
+    started BIGINT NOT NULL CHECK (started >= 0),
+    misses INTEGER NOT NULL CHECK (misses BETWEEN 1 AND 60),
+    PRIMARY KEY(issuer, subject, space_id)
+)";
 
-pub async fn database(b: &Bootstrap) -> Result<ServiceDb> {
+pub(super) fn validate_version(b: &Bootstrap) -> Result<Option<PreviousData>> {
     let resources = b.resources()?;
     ensure!(
-        resources.data_version == 2,
+        resources.data_version == 3,
         "unsupported Remote data format"
     );
     if let Some(old) = resources.previous {
-        // 0.1.1 used storage=none: there is no legacy file to trust or import.
         ensure!(
             matches!(
                 (old.manifest_version, old.data_version, old.schema_version),
-                (1, 1, None) | (2, 2, Some(1))
+                (2, 2, Some(1)) | (3, 3, Some(1))
             ),
             "unknown prior Remote data format"
         );
     }
-    let db = b.database(&[schema]).await?;
-    db.run(|c| {
-        c.prepare(
-            "SELECT started,misses FROM pairing_budget WHERE issuer=? AND subject=? AND space_id=?",
-        )?;
-        Ok(())
-    })
-    .await?;
+    Ok(resources.previous.filter(|old| old.manifest_version < 3))
+}
+
+pub async fn database(b: &Bootstrap) -> Result<ServiceDb> {
+    let db = b.database(&[SCHEMA_1]).await?;
+    // Do not report ready if an existing generation lost its business table.
+    sqlx::query("SELECT issuer,subject,space_id,started,misses FROM pairing_budget LIMIT 0")
+        .execute(&db)
+        .await?;
     Ok(db)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyBudget {
+    issuer: String,
+    subject: String,
+    space_id: String,
+    started: i64,
+    misses: i32,
+}
+
+impl LegacyBudget {
+    fn parse(data: &str) -> Result<Self> {
+        ensure!(data.starts_with('{'), "invalid legacy row");
+        let row: Self = serde_json::from_str(data)?;
+        // Reign 0.4 personal spaces are derived from issuer, service ID and sub.
+        let input = format!("{}\0remote\0{}", row.issuer, row.subject);
+        ensure!(
+            !row.issuer.is_empty()
+                && !row.subject.is_empty()
+                && row.space_id == URL_SAFE_NO_PAD.encode(Sha256::digest(input.as_bytes()))
+                && row.started >= 0
+                && (1..=60).contains(&row.misses),
+            "invalid legacy budget"
+        );
+        Ok(row)
+    }
+}
+
+/// The legacy staging table is present on the initial upgrade from v2.
+/// Nothing is consumed if validation, insertion or the final count fails.
+pub async fn import_legacy(db: &ServiceDb, old: PreviousData) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let expected: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM public.reign_legacy_rows")
+        .fetch_one(&mut *tx)
+        .await?;
+    ensure!(old.manifest_version == 2, "unsupported migration source");
+    let mut imported = 0i64;
+    while imported < expected {
+        let rows: Vec<(String, i64, String)> = sqlx::query_as(
+            "SELECT relation, ordinal, data::text FROM public.reign_legacy_rows
+             ORDER BY relation, ordinal LIMIT 256 FOR UPDATE",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        ensure!(!rows.is_empty(), "missing legacy rows");
+        let mut batch = Vec::with_capacity(rows.len());
+        for (relation, ordinal, data) in rows {
+            ensure!(
+                relation == "pairing_budget" && ordinal == imported + 1,
+                "unknown legacy layout"
+            );
+            batch.push(LegacyBudget::parse(&data)?);
+            imported += 1;
+        }
+        let mut insert = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+            "INSERT INTO pairing_budget(issuer,subject,space_id,started,misses) ",
+        );
+        insert.push_values(&batch, |mut q, b| {
+            q.push_bind(&b.issuer)
+                .push_bind(&b.subject)
+                .push_bind(&b.space_id)
+                .push_bind(b.started)
+                .push_bind(b.misses);
+        });
+        let stored = insert.build().persistent(false).execute(&mut *tx).await?;
+        let consumed = sqlx::query(
+            "DELETE FROM public.reign_legacy_rows WHERE relation='pairing_budget' AND ordinal <= $1")
+            .bind(imported).execute(&mut *tx).await?;
+        ensure!(
+            stored.rows_affected() == batch.len() as u64
+                && consumed.rows_affected() == stored.rows_affected(),
+            "incomplete import"
+        );
+    }
+    let remaining: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM public.reign_legacy_rows)")
+        .fetch_one(&mut *tx)
+        .await?;
+    ensure!(
+        !remaining && imported == expected,
+        "legacy row count mismatch"
+    );
+    tx.commit().await?;
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -110,55 +194,70 @@ impl Pairing {
         if join.role == Side::Host {
             return self.registry.join(device, join);
         }
-        let pairing = self.clone();
-        self.db
-            .transaction(move |tx| pairing.viewer(tx, device, join, cancelled))
+        self.viewer(device, join, cancelled)
             .await
             .map_err(|_| Code::Internal)?
     }
 
-    // Check and reserve in one serialized operation. A new grant, connection
-    // epoch, service restart or another client cannot reset a window.
-    fn viewer(
+    async fn viewer(
         &self,
-        tx: &Transaction<'_>,
         device: Device,
         join: Join,
         cancelled: CancellationToken,
     ) -> Result<route::Result<Signal>> {
-        let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
+        let mut tx = self.db.begin().await?;
         let s = &device.space;
-        let key = params![s.issuer, s.subject, s.id];
-        let previous: Option<(i64, u32)> = tx
-            .query_row(
-                "SELECT started,misses FROM pairing_budget WHERE issuer=? AND subject=? AND space_id=?",
-                key,
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
+        // Lock the space even before the first miss creates a row. SELECT FOR
+        // UPDATE alone would lose concurrent first attempts. A hash collision
+        // can only serialize two transactions, never combine their counters.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(&s.id)
+            .execute(&mut *tx)
+            .await?;
+        let previous: Option<(i64, i32)> = sqlx::query_as(
+            "SELECT started,misses FROM pairing_budget
+             WHERE issuer=$1 AND subject=$2 AND space_id=$3",
+        )
+        .bind(&s.issuer)
+        .bind(&s.subject)
+        .bind(&s.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
         let (started, misses) = previous
             .filter(|(t, _)| (0..60).contains(&now.saturating_sub(*t)))
             .unwrap_or((now, 0));
         if cancelled.is_cancelled() {
             return Ok(Err(Code::Cancelled));
         }
-        if misses >= self.max_misses {
+        if misses >= self.max_misses as i32 {
             return Ok(Err(Code::Busy));
         }
         let result = self.registry.join(device.clone(), join);
         if matches!(result, Err(Code::NotFound)) {
-            tx.execute(
-                "INSERT INTO pairing_budget(issuer,subject,space_id,started,misses) VALUES(?,?,?,?,?)
-                 ON CONFLICT(issuer,subject,space_id) DO UPDATE
+            sqlx::query(
+                "INSERT INTO pairing_budget(issuer,subject,space_id,started,misses)
+                 VALUES($1,$2,$3,$4,$5) ON CONFLICT(issuer,subject,space_id) DO UPDATE
                  SET started=excluded.started, misses=excluded.misses",
-                params![s.issuer, s.subject, s.id, started, misses + 1],
-            )?;
+            )
+            .bind(&s.issuer)
+            .bind(&s.subject)
+            .bind(&s.id)
+            .bind(started)
+            .bind(misses + 1)
+            .execute(&mut *tx)
+            .await?;
         } else if previous.is_some() && misses == 0 {
-            tx.execute(
-                "DELETE FROM pairing_budget WHERE issuer=? AND subject=? AND space_id=?",
-                key,
-            )?;
+            sqlx::query(
+                "DELETE FROM pairing_budget WHERE issuer=$1 AND subject=$2 AND space_id=$3",
+            )
+            .bind(&s.issuer)
+            .bind(&s.subject)
+            .bind(&s.id)
+            .execute(&mut *tx)
+            .await?;
         }
+        tx.commit().await?;
         Ok(result)
     }
 }

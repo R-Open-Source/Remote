@@ -30,9 +30,13 @@ async fn read(client: &Client, expected: &str) -> Result<Value> {
 async fn login(c: &Client, request: &Value, who: &str) -> Result<()> {
     read(c, "offline").await?;
     let until = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 800;
+    let server = reign_client::NativeClient::discover(
+        request["address"].as_str().context("missing address")?,
+    )
+    .await?
+    .verify(request["pin"].as_str().context("missing pin")?)?;
     c.import_login(
-        json!({"issuer":request["issuer"],"access":request[who]["access_token"],"until":until})
-            .to_string(),
+        json!({"server":server,"access":request[who]["access_token"],"until":until}).to_string(),
     );
     read(c, "idle").await?;
     Ok(())

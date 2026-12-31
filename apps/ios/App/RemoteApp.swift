@@ -4,7 +4,7 @@ import UIKit
 final class RemoteApp: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        remote_start("iOS")
+        Bridge.start()
         return true
     }
 

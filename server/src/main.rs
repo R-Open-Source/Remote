@@ -330,6 +330,7 @@ async fn main() -> anyhow::Result<()> {
     );
     let settings = Settings::load(&b)?;
     let audit = b.audit()?;
+    let legacy = managed::validate_version(&b)?;
     let pairing = Pairing {
         registry: Registry::new(settings.rooms_per_space),
         max_misses: settings.misses_per_minute,
@@ -337,11 +338,22 @@ async fn main() -> anyhow::Result<()> {
             .await
             .map_err(|_| anyhow::anyhow!("Remote 数据库校验或迁移失败"))?,
     };
-    let _ = LogEvent::new(LogLevel::Info, "Remote 受管资源已就绪").emit();
-    b.serve(Arc::new(Remote {
-        pairing,
-        settings,
-        audit,
-    }))
+    let db = pairing.db.clone();
+    b.serve_with_init(
+        Arc::new(Remote {
+            pairing,
+            settings,
+            audit,
+        }),
+        async move {
+            if let Some(old) = legacy {
+                managed::import_legacy(&db, old)
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Remote 旧版数据导入失败"))?;
+            }
+            let _ = LogEvent::new(LogLevel::Info, "Remote 受管资源已就绪").emit();
+            Ok(())
+        },
+    )
     .await
 }

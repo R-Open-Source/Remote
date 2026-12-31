@@ -8,15 +8,13 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class BoundariesTest {
-    @Test fun browserOnlyForOriginalIssuer() {
-        val issuer = "https://account.example:8400"
-        assertTrue(Boundaries.isAuthorization(issuer, "$issuer/oauth/authorize?state=abc"))
-        assertTrue(Boundaries.isAuthorization("http://localhost:8780", "http://localhost:8780/oauth/authorize"))
-        for (bad in listOf("https://account.example/oauth/authorize", "$issuer/other",
-            "$issuer@evil.test/oauth/authorize", "file:///oauth/authorize", "$issuer/oauth/authorize#x")) {
-            assertFalse(Boundaries.isAuthorization(issuer, bad))
+    @Test fun authOnlyAllowsUiSteps() {
+        for (type in listOf("login", "trust", "authenticate", "deviceKey", "forget", "logout")) {
+            assertTrue(Boundaries.allowCommand(type))
         }
-        assertFalse(Boundaries.isAuthorization("http://account.example", "http://account.example/oauth/authorize"))
+        for (type in listOf("password", "token", "export", "import", "remote_start_at")) {
+            assertFalse(Boundaries.allowCommand(type))
+        }
     }
 
     @Test fun webContentCannotInjectPlatformEvents() {

@@ -52,7 +52,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
                     else { return end("共享授权无效。") }
                     self.login = login
                     stage = .booting
-                    remote_start("iOS")
+                    Bridge.start()
                     Bridge.send(["type": "ready"])
                 } else {
                     guard stage == .pairing, let fingerprint, !approved,

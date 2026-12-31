@@ -8,7 +8,7 @@ const { mkdirSync } = require("node:fs");
 const assert = require("node:assert/strict");
 
 const index = pathToFileURL(resolve(__dirname, "../index.html")).href;
-const previewDir = resolve(__dirname, "../../dist/previews");
+const previewDir = process.env.PREVIEW_DIR || resolve(__dirname, "../../dist/previews");
 const engine = process.env.BROWSER === "webkit" ? webkit : chromium;
 const errors = [];
 
@@ -43,22 +43,91 @@ async function run(browser, platform, width, height) {
   assert(await logo.isVisible());
   assert(await logo.evaluate(img => img.complete && img.naturalWidth >= img.width &&
     img.naturalWidth === img.naturalHeight));
-  assert.equal(await page.inputValue("#issuer"), mobile ? "" : "http://localhost:8780");
+  assert.equal(await page.inputValue("#issuer"), mobile ? "" : "route://localhost:8788");
   if (process.env.PREVIEWS && (platform === "macOS" || platform === "iOS")) {
     mkdirSync(previewDir, { recursive: true });
     await page.screenshot({ path: resolve(previewDir, (mobile ? "phone" : "desktop") + ".png") });
   }
-  await page.fill("#issuer", "http://reign.example.net");
-  await click("#signin button");
-  assert.equal((await events()).length, 0);
-  await page.fill("#issuer", "https://reign.example.net/");
+  async function checkForm(name) {
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    const buttons = page.locator("#panel .buttons:visible > button");
+    if (await buttons.count() === 2) {
+      const [a, b] = await Promise.all([buttons.first().boundingBox(), buttons.last().boundingBox()]);
+      assert.equal(a.y, b.y);
+      assert.equal(a.height, b.height);
+    }
+    if (process.env.PREVIEWS) {
+      mkdirSync(previewDir, { recursive: true });
+      await page.screenshot({ path: resolve(previewDir, platform + "-" + name + ".png"), fullPage: true });
+    }
+  }
+  for (const invalid of ["http://reign.example.net", "route://user:pass@evil.test", "route://id/unpaired",
+      "route://demo?token=123", "route://test#fragment", "route://host/path", ""]) {
+    await page.fill("#issuer", invalid);
+    await click("#signin button");
+    assert.equal((await events()).length, 0);
+    assert(!(await page.isVisible("#password")));
+  }
+  const address = "route://reign.example.net:8788";
+  const pin = "a3c00ca156b3eda9".repeat(4);
+  await page.fill("#issuer", address);
   await state("offline");
   await click("#signin button");
-  assert.deepEqual(await events(), [{ type: "login", issuer: "https://reign.example.net" }]);
+  assert.deepEqual(await events(), [{ type: "login", issuer: address }]);
   await state("login");
   await click("#login .stop");
   assert.deepEqual(await events(), [{ type: "stop" }]);
-  await state("idle", { user: "<script>", issuer: "https://reign.example.net" });
+  await state("trust", { serverPin: pin, issuer: address, attempt: "a" });
+  await checkForm("trust");
+  assert.equal(await page.locator("#serverPin span").count(), 8);
+  assert.equal(await page.textContent("#serverPin"), pin);
+  assert(!(await page.isVisible("#password")));
+  await click("#verifyServer .primary");
+  assert.deepEqual(await events(), []);
+  await page.fill("#operatorPin", pin);
+  await click("#verifyServer .primary");
+  assert.deepEqual(await events(), [{ type: "trust", pin, attempt: "a" }]);
+  const consent = { issuer: address, application: mobile ? "Remote 移动端" : "Remote 桌面端",
+    permissions: [{ id: "offline_access", label: "保持登录，最长 30 天" },
+      { id: "profile", label: "读取账号基本资料" },
+      { id: "remote:connect", label: "配对同一账号的设备并中继加密数据，屏幕共享和控制需被控设备确认" }],
+    attempt: "b" };
+  await state("credentials", consent);
+  await checkForm("credentials");
+  assert.equal(await page.locator("#scopes li").count(), 3);
+  await page.fill("#username", "remote");
+  await page.fill("#password", "demo-password");
+  await click("#authorize .primary");
+  assert.deepEqual(await events(), [{ type: "authenticate", attempt:"b", username:"remote", password:"demo-password" }]);
+  assert.equal(await page.inputValue("#password"), "");
+  await page.fill("#password", "do-not-retain");
+  await state("offline", { savedAddress: address });
+  assert.equal(await page.inputValue("#password"), "");
+  await click("#showPairing");
+  assert.deepEqual(await events(), [{type:"deviceKey"}]);
+  const devicePublic = "a".repeat(43);
+  await state("offline", { devicePublic });
+  assert.equal(await page.inputValue("#devicePublic"), devicePublic);
+  await checkForm("pairing");
+  const offer = '{"format":2}';
+  await page.fill("#offer", offer);
+  await page.fill("#pairPin", pin);
+  await click("#importPairing .primary");
+  assert.deepEqual(await events(), [{ type:"login", pin, offer }]);
+  await state("credentials", { ...consent, application: "<test>", permissions:[{id:"test",label:"<img>"}] });
+  assert.equal(await page.locator("#scopes img").count(), 0);
+  assert.equal(await page.inputValue("#offer"), "");
+  await click("#authorize .stop");
+  assert.deepEqual(await events(), [{type:"stop"}]);
+  const boundId = "route://id/" + "d".repeat(43);
+  await state("offline", {savedAddress:boundId, devicePublic, boundId});
+  await click("#signin button");
+  assert.deepEqual(await events(), [{type:"login",issuer:boundId}]);
+  await click("#forget");
+  assert.deepEqual(await events(), []);
+  await click("#confirmForget");
+  assert.deepEqual(await events(), [{type:"forget",confirm:true}]);
+  await state("idle", { user: "<script>", issuer: address });
   await page.fill("#code", "0123 4567");
   await state("idle");
   await click("#join button");

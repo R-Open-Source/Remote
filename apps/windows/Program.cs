@@ -30,7 +30,6 @@ internal sealed class RemoteWindow : Form
     private readonly System.Windows.Forms.Timer pump = new() { Interval = 20 };
     private readonly System.Windows.Forms.Timer startup = new() { Interval = 30_000 };
     private bool running, ready, viewer, closing, failed, outstanding;
-    private string issuer = "";
     private string? nextFrame;
     public bool Success { get; private set; }
 
@@ -79,7 +78,7 @@ internal sealed class RemoteWindow : Form
             if (closing) return;
             web.ProcessFailed += (_, _) => Fail("界面进程已停止，请重新打开 Remote。");
             web.WebMessageReceived += Receive;
-            Core.Start("Windows");
+            Core.Start("Windows", smoke ? null : Path.Combine(Path.GetDirectoryName(profile)!, "Reign"));
             running = true;
             web.Navigate(LocalPage.Index);
         }
@@ -115,8 +114,6 @@ internal sealed class RemoteWindow : Form
                 pump.Start();
             }
             if (!ready) return;
-            if (type == "login") issuer = command.Field("issuer").Trim().TrimEnd('/');
-            if (type is "stop" or "logout") issuer = "";
             Core.Command(json);
         }
         catch (JsonException) { }
@@ -134,9 +131,6 @@ internal sealed class RemoteWindow : Form
             var item = doc.RootElement;
             switch (item.Field("type"))
             {
-                case "openUrl":
-                    OpenAuthorization(item.Field("url"));
-                    break;
                 case "state":
                     var live = item.Field("phase") == "live";
                     viewer = live && item.Field("role") == "viewer";
@@ -163,23 +157,6 @@ internal sealed class RemoteWindow : Form
         }
     }
 
-    private void OpenAuthorization(string raw)
-    {
-        var origin = issuer;
-        issuer = "";
-        if (!smoke && Core.IsAuthorization(origin, raw))
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo(raw) { UseShellExecute = true });
-                return;
-            }
-            catch (System.ComponentModel.Win32Exception) { }
-        }
-        Stop();
-        view.CoreWebView2.PostWebMessageAsJson("""{"type":"notice","message":"无法打开 Reign 授权页，请检查服务地址和默认浏览器。"}""");
-    }
-
     private void IndicateSharing(bool live, bool control)
     {
         if (live == sharing.Visible) return;
@@ -199,7 +176,6 @@ internal sealed class RemoteWindow : Form
 
     private void Stop()
     {
-        issuer = "";
         if (running) Core.Command(Core.Stop);
     }
 

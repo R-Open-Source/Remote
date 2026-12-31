@@ -32,7 +32,7 @@ binary="${CARGO_TARGET_DIR:-target}/aarch64-linux-android/release/libremote_core
 jni="$app/app/build/generated/remote/arm64-v8a"
 mkdir -p "$jni"
 "$tools/llvm-nm" -D --defined-only "$binary" | awk '{print $NF}' > "$jni/../exports.txt"
-for symbol in start poll command free frame; do
+for symbol in start start_at poll command free frame; do
     grep -qx "remote_$symbol" "$jni/../exports.txt" || { echo "Missing remote_$symbol" >&2; exit 1; }
 done
 cp "$binary" "$jni/"
@@ -59,11 +59,12 @@ done
 for asset in index.html app.js styles.css icon.png; do
     unzip -p "$apk" "assets/$asset" | cmp - "ui/$asset"
 done
-mkdir -p "$root/dist"
-staged=$(mktemp "$root/dist/.remote-android.XXXXXXXX")
+out=${REMOTE_DIST:-"$root/dist"}
+mkdir -p "$out"
+staged=$(mktemp "$out/.remote-android.XXXXXXXX")
 trap 'rm -f "$staged"' EXIT
 cp "$apk" "$staged"
 chmod 644 "$staged"
 cmp "$apk" "$staged"
-mv -f "$staged" "$root/dist/Remote-Android-arm64.apk"
-echo "$root/dist/Remote-Android-arm64.apk"
+mv -f "$staged" "$out/Remote-Android-arm64.apk"
+echo "$out/Remote-Android-arm64.apk"

@@ -6,7 +6,6 @@ import contextlib
 import json
 import os
 import platform
-import re
 import secrets
 import select
 import subprocess
@@ -20,6 +19,10 @@ import bridge
 ROOT = Path(__file__).resolve().parents[1]
 REIGN = Path(os.environ.get("REMOTE_TEST_REIGN", ROOT.parent / "Reign")).resolve()
 BIN = REIGN / "target/debug"
+LEGACY = Path(
+    os.environ.get("REMOTE_TEST_LEGACY", ROOT / "target/lab/Reign-04")
+).resolve()
+OLD = LEGACY / "target/debug"
 PROGRAM = Path(
     os.environ.get("REMOTE_TEST_SERVER", ROOT / "target/debug/remote-server")
 ).resolve()
@@ -34,12 +37,16 @@ DISCOVERY = "/.well-known/oauth-authorization-server"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(REIGN / "tests"))
 import e2e
+import managed
+import pg
+import portal
+from directory import ports
 from services import HOME, free_port, import_file, wait_for
 
 e2e.ROUTE = str(BIN / "examples/route-check")
 
 
-def bundle(tmp, packaged, previous_sample=None):
+def bundle(tmp, packaged, previous_sample=None, oldest=None):
     system = {"Darwin": "macos", "Linux": "linux"}[platform.system()]
     arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64"}[platform.machine()]
     if packaged:
@@ -73,80 +80,39 @@ def bundle(tmp, packaged, previous_sample=None):
         stdout=subprocess.DEVNULL,
     )
     if previous_sample:
-        import managed
-
-        managed.previous_sample(tmp, previous_sample, f"{system}-{arch}", pack, key)
+        managed.previous_sample(
+            tmp, previous_sample, f"{system}-{arch}", OLD / "reign-pack", key
+        )
+    if oldest:
+        managed.previous_sample(
+            tmp, oldest, f"{system}-{arch}", OLD / "reign-pack", key, "v1"
+        )
     key.unlink()
     return publisher, package.read_bytes()
 
 
 @contextlib.contextmanager
-def disposable(tmp, publisher, private=False):
-    # Fresh issuer, ports, publisher, credentials and database for each run.
-    port = free_port()
-    origin = f"http://localhost:{port}"
-    (tmp / "plugins").mkdir()
-    (tmp / "reign.toml").write_text(
-        f'issuer = "{origin}"\nbind = "127.0.0.1:{port}"\n'
-        'database = "data/reign.sqlite3"\nmodule_dir = "plugins"\n'
-        'route_bind = "127.0.0.1:0"\nservice_bind = "127.0.0.1:0"\n'
-        f'publishers = ["{publisher}"]\n'
-    )
-    password = secrets.token_urlsafe(24)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("REIGN_")}
-    binary = BIN / "reign"
-    if private:
-        import portal
-
-        actual = portal.configure(env, port)
-        # The public name points at the local portal, the private Route gateway
-        # binds a different port. This catches an SDK ignoring discovery.
-        env["REIGN_ROUTE_PORT"] = str(port)
-        assert actual != port
-    subprocess.run(
-        [binary, "init"],
-        cwd=tmp,
-        env=env,
-        text=True,
-        input=password + "\n",
-        check=True,
-        timeout=20,
-        stdout=subprocess.DEVNULL,
-    )
-    if private:
-        profile = portal.provision(tmp, env, name="remote-integration")
+def running(tmp, binary, env):
     proc = subprocess.Popen([binary, "serve"], cwd=tmp, env=env)
     try:
-        for _ in range(100):
+        for _ in range(180):
             assert proc.poll() is None, "The temporary Reign process stopped"
-            health = subprocess.run(
-                [binary, "health"],
-                cwd=tmp,
-                env=env,
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-            if health.returncode == 0:
+            if (
+                subprocess.run(
+                    [binary, "health"],
+                    cwd=tmp,
+                    env=env,
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                ).returncode
+                == 0
+            ):
                 break
             time.sleep(0.1)
         else:
             raise TimeoutError("Temporary Reign readiness")
-        adapter = (
-            portal.browser_adapter(profile, port)
-            if private
-            else contextlib.nullcontext()
-        )
-        with adapter:
-            admin = e2e.Browser(origin)
-            discovery = admin.call(DISCOVERY)
-            assert discovery["issuer"] == origin
-            if private:
-                assert discovery["route_dial_address"] == env["REIGN_ROUTE_BIND"]
-                assert discovery["route_endpoint"] == f"route://localhost:{port}"
-                # A working device portal alone cannot open any personal session.
-                admin.route(SIGNAL, token=None, bidi=True, status=401)
-            yield admin, admin.login("admin", password)
+        yield
     finally:
         proc.terminate()
         try:
@@ -156,17 +122,199 @@ def disposable(tmp, publisher, private=False):
             proc.wait()
 
 
+def configure_host(tmp, checkout, port):
+    (tmp / "reign.toml").write_text(
+        (checkout / "reign.toml").read_text().replace("8780", str(port))
+    )
+
+
+def migrate(tmp, env, lab, port, password, older):
+    # Start the original 0.4 host with its own SQLite volume. Never mount an
+    # existing deployment or attempt to install a v1/v2 package in the new host.
+    assert managed.legacy_version(older) == 2, (
+        "Reign 0.5 requires Remote 0.2.0-pre.2 as the migration source"
+    )
+    configure_host(tmp, LEGACY, port)
+    subprocess.run(
+        [OLD / "reign", "init"],
+        input=password + "\n",
+        cwd=tmp,
+        env=env,
+        check=True,
+        text=True,
+    )
+    profile = tmp / "legacy.portal"
+    with os.fdopen(
+        os.open(profile, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+    ) as out:
+        subprocess.run(
+            [
+                OLD / "reign",
+                "portal-create",
+                "legacy",
+                "--address",
+                env["REIGN_ROUTE_BIND"],
+                "--management",
+            ],
+            cwd=tmp,
+            env=env,
+            stdout=out,
+            check=True,
+        )
+    with running(tmp, OLD / "reign", env), portal.browser_adapter(profile, port):
+        admin = e2e.Browser(f"http://localhost:{port}")
+        csrf = admin.login("admin", password)
+        if (tmp / "v1.reign").is_file():
+            v1 = (tmp / "v1.reign").read_bytes()
+            assert managed.legacy_version(v1) == 1
+            install(admin, csrf, v1)
+            install(admin, csrf, older, upgrading=True)
+            print("PASS  0.1.1 to v2 via the original Reign 0.4 host", flush=True)
+        else:
+            install(admin, csrf, older)
+        configure(admin, rooms_per_space=5)
+        token = admin.tokens(SCOPE, CLIENT)["access_token"]
+        space = admin.route(
+            ("core", "spaces.list"), {"service_id": "remote"}, token=token
+        )["spaces"][0]["space_id"]
+        admin.route(
+            SIGNAL, {"role": "viewer", "code": "00101110"}, 404, token, bidi=True
+        )
+    configure_host(tmp, REIGN, port)
+    (tmp / "data").rename(tmp / "legacy")
+    subprocess.run(
+        [
+            sys.executable,
+            REIGN / "scripts/migrate-sqlite.py",
+            "--source",
+            tmp / "legacy",
+            "--output",
+            tmp / "before",
+        ],
+        cwd=tmp,
+        env=env,
+        check=True,
+        timeout=60,
+    )
+    env["REIGN_DATABASE_URL"] = lab.url()
+    subprocess.run(
+        [BIN / "reign", "import-legacy", "--input", tmp / "before"],
+        cwd=tmp,
+        env=env,
+        check=True,
+        timeout=90,
+    )
+    assert (
+        lab.query("SELECT count(*) FROM legacy_rows WHERE service_id='remote'") == "1"
+    )
+    assert lab.query("SELECT count(*) FROM grants") == "0"
+    return space, token
+
+
+@contextlib.contextmanager
+def disposable(tmp, publisher, private=False, older=None):
+    with pg.Lab() as lab:
+        port = free_port()
+        origin = f"http://localhost:{port}"
+        (tmp / "plugins").mkdir()
+        configure_host(tmp, REIGN, port)
+        password = secrets.token_urlsafe(24)
+        env = {k: v for k, v in lab.process_env.items() if not k.startswith("ROUTE_")}
+        env.update(REIGN_SERVICE_BIND="127.0.0.1:0", REIGN_PUBLISHERS=publisher)
+        portal.configure(env, port)
+        migrated = migrate(tmp, env, lab, port, password, older) if older else None
+        env["REIGN_DATABASE_URL"] = lab.url()
+        if not older:
+            subprocess.run(
+                [BIN / "reign", "init"],
+                cwd=tmp,
+                env=env,
+                text=True,
+                input=password + "\n",
+                check=True,
+                timeout=30,
+            )
+        uri = "route://" + env["REIGN_ROUTE_BIND"]
+        env.update(
+            REIGN_ROUTE_PUBLIC=uri, REIGN_DIRECTORY_BIND=f"127.0.0.1:{ports(1)[0]}"
+        )
+        env["REIGN_ROUTE_DIRECTORY"] = "route://" + env["REIGN_DIRECTORY_BIND"]
+        if private:
+            env["REIGN_ROUTE_PORT"] = str(port)
+        else:
+            env["REIGN_BIND"] = f"127.0.0.1:{port}"
+        profile = portal.provision(tmp, env, name="remote-tests") if private else None
+
+        def cli(*args):
+            return subprocess.run(
+                [BIN / "reign", *args],
+                cwd=tmp,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+        with running(tmp, BIN / "reign", env):
+            info = cli(
+                "route-info", "--address", env["REIGN_ROUTE_BIND"]
+            ).stdout.splitlines()
+            assert info[0] == uri and info[1].startswith("SHA-256 ")
+            with (
+                portal.browser_adapter(profile, port)
+                if private
+                else contextlib.nullcontext()
+            ):
+                admin = e2e.Browser(origin)
+                admin.cli, admin.route_uri, admin.pin, admin.password = (
+                    cli,
+                    uri,
+                    info[1].split()[-1],
+                    password,
+                )
+                discovery = admin.call(DISCOVERY)
+                assert discovery["issuer"] == origin
+                if private:
+                    assert discovery["route_dial_address"] == env["REIGN_ROUTE_BIND"]
+                    admin.route(SIGNAL, token=None, bidi=True, status=401)
+                csrf = admin.login("admin", password)
+                if older:
+                    import_file(admin, csrf, older, status=400)
+                    assert "旧服务" in admin.call("/admin/data?service=remote")
+                yield admin, csrf, lab, migrated
+
+
+def verify_migration(admin, lab, migrated):
+    space, token = migrated
+    admin.route(SIGNAL, token=token, bidi=True, status=401)
+    fresh = admin.tokens(SCOPE, CLIENT)["access_token"]
+    assert (
+        admin.route(("core", "spaces.list"), {"service_id": "remote"}, token=fresh)[
+            "spaces"
+        ][0]["space_id"]
+        == space
+    )
+    assert (
+        lab.query("SELECT count(*) FROM legacy_rows WHERE service_id='remote'") == "0"
+    )
+    db = lab.query(
+        "SELECT name FROM service_databases WHERE ready AND service_id='remote'"
+    )
+    assert db and "\n" not in db
+    assert (
+        lab.query("SELECT space_id||'|'||misses FROM pairing_budget", db)
+        == space + "|1"
+    )
+    assert 'value="5"' in admin.call("/admin/data?service=remote")
+    print(
+        "PASS  v2 offline import to v3, old package refused, space and budget verified, old grant revoked",
+        flush=True,
+    )
+
+
 def install(admin, csrf, package, upgrading=False):
     assert ("remote:connect" in admin.call(DISCOVERY)["scopes_supported"]) == upgrading
-    if upgrading:
-        token = admin.tokens(SCOPE, CLIENT)["access_token"]
-
-        def generation():
-            (service,) = admin.route(("core", "services.list"), token=token)["services"]
-            assert service["service_id"] == "remote" and service["status"] == "ready"
-            return service["generation"]
-
-        previous = generation()
     damaged = package[:-1] + bytes([package[-1] ^ 1])
     import_file(admin, csrf, damaged, status=400)
     ticket = import_file(admin, csrf, package)
@@ -175,19 +323,10 @@ def install(admin, csrf, package, upgrading=False):
     fields = e2e.Inputs(preview).values
     assert fields["service"] == "remote"
     admin.call(HOME + "/action", dict(fields, action="install"), 303)
-    page = wait_for(admin, lambda page: "运行中" in page)
-    if upgrading:
-        version = re.search(
-            r'^release = "([^"]+)"',
-            (ROOT / "server/service.toml").read_text(),
-            re.MULTILINE,
-        )[1]
-        assert version in page and generation() > previous, (
-            "Service did not switch to this release"
-        )
-        print(
-            f"PASS  upgraded to {version}, existing OAuth grant still valid", flush=True
-        )
+    wait_for(
+        admin,
+        lambda page: "运行中" in page and (not upgrading or "0.2.0-pre.2" in page),
+    )
     assert "remote:connect" in admin.call(DISCOVERY)["scopes_supported"]
     print(
         "PASS  signature rejection, installation, mTLS registration and readiness",
@@ -234,9 +373,11 @@ def permissions(admin, csrf):
         second.route(SIGNAL, token=second_token, bidi=True, space=current, status=403)
         admin.route(("remote", "relay.attach"), token=token, bidi=True, status=403)
         admin.route(SIGNAL, {"role": "host", "code": "bad"}, 422, token, bidi=True)
-    # One miss across both client types leaves room for the cross-account
-    # assertion when the managed policy lowers the limit to two.
-    admin.route(SIGNAL, {"role": "viewer", "code": "00001111"}, 404, token, bidi=True)
+    # Keep the admin budget separate from the imported v2 test failure and
+    # the cross-account check when the administrator lowers the limit to two.
+    admin.route(
+        SIGNAL, {"role": "viewer", "code": "00001111"}, 404, second_token, bidi=True
+    )
     print(
         "PASS  desktop/mobile OAuth PKCE, scopes, two-account isolation, relay protection and signal validation",
         flush=True,
@@ -256,7 +397,8 @@ def session(admin, relay=False, readonly=False, handover=False, network="auto"):
     viewer_client = "remote-mobile" if readonly else CLIENT
     host, viewer = admin.tokens(SCOPE, CLIENT), admin.tokens(SCOPE, viewer_client)
     request = {
-        "issuer": admin.origin,
+        "address": admin.route_uri,
+        "pin": admin.pin,
         "host": host,
         "viewer": viewer,
         "relay": relay,
@@ -363,7 +505,7 @@ def main():
     parser.add_argument(
         "--with-bridge",
         action="store_true",
-        help="also check the native debug library and the PKCE callback",
+        help="also check the native debug library and Route login",
     )
     parser.add_argument(
         "--package-dir",
@@ -393,9 +535,16 @@ def main():
     parser.add_argument(
         "--previous-sample",
         type=Path,
-        help="test-key upgrade from the exact v0.1.1 artifact",
+        help="test-key upgrade from the published v2 artifact",
+    )
+    parser.add_argument(
+        "--from-v1",
+        type=Path,
+        help="first upgrade a v1 service on the old host using the v2 package",
     )
     args = parser.parse_args()
+    if args.from_v1 and not (args.previous_sample or args.upgrade_from):
+        parser.error("--from-v1 requires the intermediate v2 package")
     if args.previous_sample and (args.package_dir or args.upgrade_from):
         parser.error("--previous-sample requires disposable signing")
     if args.nat and args.service_only:
@@ -403,8 +552,10 @@ def main():
     if args.upgrade_from and not args.package_dir:
         parser.error("--upgrade-from also requires --package-dir")
     binaries = [BIN / "reign", Path(e2e.ROUTE)]
-    if args.portal:
+    if args.portal or args.upgrade_from or args.previous_sample:
         binaries.append(BIN / "reign-portal")
+    if args.upgrade_from or args.previous_sample:
+        binaries.extend([OLD / "reign", OLD / "reign-pack"])
     if not args.package_dir:
         binaries.extend([BIN / "reign-pack", PROGRAM])
     if not args.service_only:
@@ -418,18 +569,27 @@ def main():
             raise SystemExit(f"Build missing executable {binary} (see tests/README.md)")
     with tempfile.TemporaryDirectory(prefix="remote-reign-") as directory:
         tmp = Path(directory)
-        publisher, package = bundle(tmp, args.package_dir, args.previous_sample)
+        publisher, package = bundle(
+            tmp, args.package_dir, args.previous_sample, args.from_v1
+        )
         older = (tmp / "previous.reign").read_bytes() if args.previous_sample else None
         if args.upgrade_from:
+            if args.from_v1:
+                (tmp / "v1.reign").write_bytes(args.from_v1.read_bytes())
             old_publisher, older = bundle(tmp, args.upgrade_from)
             assert old_publisher == publisher, "Upgrade must use the same publisher"
-        with disposable(tmp, publisher, args.portal) as (admin, csrf):
-            if older:
-                install(admin, csrf, older)
-            install(admin, csrf, package, upgrading=bool(older))
+        with disposable(tmp, publisher, args.portal, older) as (
+            admin,
+            csrf,
+            lab,
+            migrated,
+        ):
+            install(admin, csrf, package)
+            if migrated:
+                verify_migration(admin, lab, migrated)
             second_token = permissions(admin, csrf)
             if args.with_bridge:
-                bridge.verify(admin, second_token, e2e.Inputs, library)
+                bridge.verify(admin, second_token, tmp, library)
             if not args.service_only:
                 session(admin, relay=False)
                 session(admin, relay=True)
@@ -441,8 +601,6 @@ def main():
                 if args.nat:
                     nat_checks(admin)
             if args.managed:
-                import managed
-
                 if not args.service_only:
                     configure(admin, allow_relay="false")
                     session(admin, network="relay-disabled", relay=True)
@@ -450,7 +608,6 @@ def main():
                 managed.exercise(
                     admin,
                     csrf,
-                    older,
                     configure,
                     data_fields,
                     not args.service_only,
