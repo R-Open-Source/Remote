@@ -6,7 +6,7 @@ on:
       platform:
         description: Targets to build
         type: choice
-        options: [all, windows, ios, linux, linux-amd64, linux-arm64, linux-published]
+        options: [all, windows, windows-installer, ios, linux, linux-amd64, linux-arm64, linux-published]
         default: all
       apple_runner:
         description: macOS image for Xcode and iOS Simulator
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    if: inputs.platform == 'all' || inputs.platform == 'windows' || inputs.platform == 'windows-installer'
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -28,6 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and start the unpacked Windows client
+        if: inputs.platform != 'windows-installer'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -40,7 +41,25 @@ jobs:
           rustup override set 1.100.1
           dotnet --list-sdks
           ./apps/windows/build.ps1
+      - name: Verify the existing Preview ZIP and build the installer
+        if: inputs.platform == 'windows-installer'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B apps/windows/installer.py --download --test
+      - name: Install, start, reinstall and uninstall the new build
+        if: inputs.platform != 'windows-installer'
+        shell: pwsh
+        run: python -B apps/windows/installer.py --test
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: windows-setup
+          path: dist/Remote-Windows-x64-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.platform != 'windows-installer'
         with:
           name: windows-x64
           path: dist/Remote-Windows-x64.zip
