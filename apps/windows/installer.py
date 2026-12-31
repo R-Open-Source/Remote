@@ -151,16 +151,17 @@ def check_install(setup, payload, version, work):
         # The browser process closes asynchronously after WinForms exits.
         # Only remove the temporary profile belonging to this smoke launch.
         profile = work / language
-        for attempt in range(60):
+        deadline = time.monotonic() + 30
+        while profile.exists():
+            # WebView2 can also rename or delete Preferences.*.tmp mid-walk.
+            time.sleep(0.25)
             if not profile.exists():
                 break
             try:
                 shutil.rmtree(profile)
-                break
-            except PermissionError:
-                if attempt == 59:
+            except OSError:
+                if time.monotonic() >= deadline:
                     raise
-                time.sleep(0.25)
         if language == "zh_CN":
             marker.write_text("keep")
         require(marker.read_text() == "keep", "Reinstall removed user data")
@@ -201,6 +202,7 @@ def main():
         payload = stage / "app"
         if options.download:
             download(stage, version)
+            os.environ.pop("GH_TOKEN", None)
         unpack((stage if options.download else folder) / ARCHIVE, payload, version)
         run(
             compiler(),
