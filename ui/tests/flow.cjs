@@ -62,7 +62,7 @@ async function run(browser, platform, width, height) {
     }
   }
   for (const invalid of ["http://reign.example.net", "route://user:pass@evil.test", "route://id/unpaired",
-      "route://demo?token=123", "route://test#fragment", "route://host/path", ""]) {
+      "route://demo?token=123", "route://host/path", ""]) {
     await page.fill("#issuer", invalid);
     await click("#signin button");
     assert.equal((await events()).length, 0);
@@ -70,6 +70,26 @@ async function run(browser, platform, width, height) {
   }
   const address = "route://reign.example.net:8788";
   const pin = "a3c00ca156b3eda9".repeat(4);
+  assert.equal(await page.isVisible("#scanCode"), mobile);
+  if (mobile) {
+    await click("#scanCode");
+    assert.deepEqual(await events(), [{ type: "scan" }]);
+  }
+  const rawLink = "route://enc/v1/" + "A".repeat(1770) + "#reign-v1=opaque&sha256=" + pin;
+  for (const value of [address + "#sha256=" + pin, "route://test#fragment", rawLink]) {
+    await page.fill("#issuer", value);
+    await click("#signin button");
+    assert.deepEqual(await events(), [{ type: "link", value }]);
+    assert.equal(await page.inputValue("#issuer"), "");
+  }
+  await state("review", { issuer: "route://id/7KMP4WQ8NX2B9RDF", linkKind: "device", serverPin: pin, attempt: "qr" });
+  assert(!(await page.isVisible("#operatorPin")));
+  assert(!(await page.isVisible("#password")));
+  await checkForm("review");
+  assert.deepEqual(await events(), []);
+  await click("#confirmLink");
+  assert.deepEqual(await events(), [{ type:"confirmLink",attempt:"qr" }]);
+  await state("offline");
   await page.fill("#issuer", address);
   await state("offline");
   await click("#signin button");

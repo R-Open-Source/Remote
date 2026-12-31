@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private var waitingSettings = false
     private val shareRequested get() = hostPermission != null
     private var live = false
+    private var offline = false
+    private var scanning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +77,14 @@ class MainActivity : Activity() {
                 ready = true
                 main.post(pump)
             }
+            "scan" -> {
+                if (offline && resumed && !scanning && !shareRequested) {
+                    scanning = true
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(this, ScanActivity::class.java), 43)
+                }
+                return
+            }
             "stop", "logout" -> endCapture()
         }
         Engine.send(command)
@@ -98,6 +108,7 @@ class MainActivity : Activity() {
                     else -> {
                         if (data.getString("type") == "state") {
                             val phase = data.optString("phase")
+                            offline = phase == "offline"
                             live = phase == "live"
                             if (Build.HARDWARE == "ranchu") {
                                 val viewer = live && data.optString("role") == "viewer"
@@ -177,6 +188,14 @@ class MainActivity : Activity() {
     @Deprecated("Platform callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 43) {
+            val value = data?.getStringExtra("link")
+            if (scanning && offline && resultCode == RESULT_OK && value != null) {
+                Engine.send(JSONObject().put("type", "link").put("value", value))
+            }
+            scanning = false
+            return
+        }
         if (projectionRequest != requestCode) return
         projectionRequest = null
         val control = hostPermission ?: return

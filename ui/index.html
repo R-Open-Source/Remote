@@ -14,6 +14,7 @@
       <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
       <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M10.5 19.5h3"/></symbol>
       <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.4M7 17.5h.4"/></symbol>
+      <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M3 12h18"/><path d="M8 8h2m4 0h2M8 16h2m4 0h2"/></symbol>
       <symbol id="arrowRight" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
       <symbol id="share" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M12 21V8m-4 4 4-4 4 4"/></symbol>
       <symbol id="lock" viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2"/><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M12 14v3"/></symbol>
@@ -107,15 +108,16 @@
           <h1>连接你的设备</h1>
           <p>在两台设备上登录同一 Reign 账号，<br>即可共享屏幕或发起远程控制。</p>
           <form id="signin" novalidate>
-            <label for="issuer">Reign 服务器地址或永久 ID</label>
+            <label for="issuer">Reign 地址、连接链接或永久 ID</label>
             <div class="address">
               <svg class="ic" aria-hidden="true"><use href="#server"/></svg>
-              <input id="issuer" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="route://192.168.1.50:8788" maxlength="512" required>
+              <input id="issuer" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="route://192.168.1.50:8788" required>
             </div>
             <button class="primary" type="submit">连接 Reign <svg class="ic" aria-hidden="true"><use href="#arrowRight"/></svg></button>
           </form>
           <div class="login-actions">
-            <button class="link" id="showPairing">使用设备配对</button>
+            <button class="link" id="scanCode" hidden><svg class="ic" aria-hidden="true"><use href="#scan"/></svg>扫描连接码</button>
+            <button class="link" id="showPairing">设备配对</button>
             <button class="link" id="useId" hidden>填入已配对的 ID</button>
             <button class="link muted" id="forget" hidden>清除本机配对</button>
           </div>
@@ -129,7 +131,7 @@
         </div>
         <div id="pairing" hidden>
           <h1>配对这台设备</h1>
-          <p>将本机公钥交给管理员，获取专属配对配置。请通过另一条可信渠道核对配对指纹。</p>
+          <p>把本机公钥交给管理员。在上一页扫描或粘贴专属链接，也可在这里导入配对文件。</p>
           <div class="field-heading">
             <label for="devicePublic">本机公钥</label>
             <button id="copyPublic" class="link" type="button">复制公钥</button>
@@ -153,10 +155,14 @@
         <button class="stop">取消登录</button>
       </div>
       <div id="trust" hidden>
-        <h1>核对服务器指纹</h1>
+        <h1 id="verifyTitle">核对服务器指纹</h1>
         <p class="target"><svg class="ic" aria-hidden="true"><use href="#server"/></svg><span class="endpoint"></span></p>
-        <p>首次连接，请通过可信渠道向管理员获取完整指纹，确认与下方一致。</p>
+        <p id="verifyHint">首次连接，请通过可信渠道向管理员获取完整指纹，确认与下方一致。</p>
         <output id="serverPin" class="mono"></output>
+        <div class="buttons" id="reviewButtons" hidden>
+          <button class="stop" type="button">取消</button>
+          <button class="primary" id="confirmLink" type="button">信任并继续</button>
+        </div>
         <form id="verifyServer" novalidate>
           <label for="operatorPin">管理员提供的服务器指纹</label>
           <input id="operatorPin" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="64 位 SHA-256 指纹" maxlength="128">

@@ -92,7 +92,7 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
               json.utf8.count <= 32 * 1024,
               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = object["type"] as? String,
-              ["ready", "login", "trust", "authenticate", "deviceKey", "forget",
+              ["ready", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
                "logout", "host", "join", "approve", "stop", "input", "rift"].contains(type)
         else { return }
         if type == "ready", timer == nil {

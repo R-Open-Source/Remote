@@ -2,9 +2,9 @@
 //! private data directory. Neither account credentials nor decoded destinations
 //! are written here. The iOS app and its extension share the same checkpoints.
 use anyhow::{Context, Result, ensure};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reign_client::{
-    DirectoryCheckpoint, DirectoryOptions, NativeClient, TrustedServer,
+    DeviceLink, DirectoryCheckpoint, DirectoryOptions, NativeClient, ServerLink, TrustedServer,
+    device_public_key,
     route::{
         self,
         address::{AddressKind, VersionMark, generate_device_key, parse_address},
@@ -61,39 +61,40 @@ struct Checkpoint {
 
 impl Checkpoint {
     fn commit(&self, mark: VersionMark, initial: bool) -> Result<()> {
-        self.store.update(|state| {
-            let device = state.device.as_mut().context("设备密钥不存在")?;
-            ensure!(device.public == self.public, "设备密钥已更改");
-            let target = format!("route://id/{}", mark.id);
-            let next = Binding {
-                pin: self.pin.clone(),
-                offer: self.offer.clone(),
-                mark,
-            };
-            if let Some(old) = &device.binding {
-                ensure!(
-                    old.pin == next.pin && old.mark.id == next.mark.id,
-                    "请先解除旧的设备配对"
-                );
-                ensure!(
-                    next.mark.version > old.mark.version || next.mark == old.mark,
-                    "目录版本过旧或发生冲突"
-                );
-                if !initial {
-                    ensure!(old.offer == self.offer, "配对配置已更改");
-                }
-                if *old == next && (!initial || state.last == target) {
-                    return Ok(false);
-                }
-            } else {
-                ensure!(initial, "设备未配对");
+        self.store.update(|state| self.apply(state, mark, initial))
+    }
+    fn apply(&self, state: &mut Settings, mark: VersionMark, initial: bool) -> Result<bool> {
+        let device = state.device.as_mut().context("设备密钥不存在")?;
+        ensure!(device.public == self.public, "设备密钥已更改");
+        let target = format!("route://id/{}", mark.id);
+        let next = Binding {
+            pin: self.pin.clone(),
+            offer: self.offer.clone(),
+            mark,
+        };
+        if let Some(old) = &device.binding {
+            ensure!(
+                old.pin == next.pin && old.mark.id == next.mark.id,
+                "请先解除旧的设备配对"
+            );
+            ensure!(
+                next.mark.version > old.mark.version || next.mark == old.mark,
+                "目录版本过旧或发生冲突"
+            );
+            if !initial {
+                ensure!(old.offer == self.offer, "配对配置已更改");
             }
-            device.binding = Some(next);
-            if initial {
-                state.last = target;
+            if *old == next && (!initial || state.last == target) {
+                return Ok(false);
             }
-            Ok(true)
-        })
+        } else {
+            ensure!(initial, "设备未配对");
+        }
+        device.binding = Some(next);
+        if initial {
+            state.last = target;
+        }
+        Ok(true)
     }
 }
 
@@ -154,7 +155,7 @@ impl Store {
 
     // Lock a stable inode while atomically replacing the whole record. A crash
     // cannot separate a device secret, its public ID and the version mark.
-    fn update(&self, edit: impl FnOnce(&mut Settings) -> Result<bool>) -> Result<()> {
+    fn lock(&self) -> Result<File> {
         let root = self.folder()?;
         let mut options = OpenOptions::new();
         options.create(true).read(true).write(true);
@@ -166,18 +167,29 @@ impl Store {
         let lock = options.open(root.join(".lock"))?;
         lock.try_lock()
             .context("本机配对设置正在更新，请稍后重试")?;
-        let path = root.join("trust.json");
-        let mut state = read_state(&path)?;
+        Ok(lock)
+    }
+
+    fn update(&self, edit: impl FnOnce(&mut Settings) -> Result<bool>) -> Result<()> {
+        let lock = self.lock()?;
+        let mut state = self.read()?;
         if edit(&mut state)? {
-            let mut out = tempfile::NamedTempFile::new_in(root)?;
-            let bytes = Zeroizing::new(serde_json::to_vec(&state)?);
-            ensure!(bytes.len() <= 65536, "配对记录过大");
-            out.write_all(&bytes)?;
-            out.as_file().sync_all()?;
-            out.persist(path)?;
-            #[cfg(unix)]
-            File::open(root)?.sync_all()?;
+            self.persist(&state, &lock)?;
         }
+        Ok(())
+    }
+
+    fn persist(&self, state: &Settings, _lock: &File) -> Result<()> {
+        let root = self.folder()?;
+        let path = root.join("trust.json");
+        let mut out = tempfile::NamedTempFile::new_in(root)?;
+        let bytes = Zeroizing::new(serde_json::to_vec(state)?);
+        ensure!(bytes.len() <= 65536, "配对记录过大");
+        out.write_all(&bytes)?;
+        out.as_file().sync_all()?;
+        out.persist(path)?;
+        #[cfg(unix)]
+        File::open(root)?.sync_all()?;
         Ok(())
     }
 
@@ -216,7 +228,7 @@ impl Store {
                 return Ok(false);
             }
             s.device = Some(Device {
-                public: URL_SAFE_NO_PAD.encode(generated.public),
+                public: device_public_key(&generated.public),
                 secret: generated.secret.as_slice().try_into()?,
                 binding: None,
             });
@@ -226,18 +238,66 @@ impl Store {
 
     pub fn remember(&self, server: &TrustedServer) -> Result<()> {
         self.update(|s| {
-            if let Some(prev) = &s.direct
-                && prev.address() == server.address()
-            {
+            if let Some(prev) = &s.direct {
                 ensure!(
                     prev.fingerprint() == server.fingerprint(),
                     "服务器指纹已更改，请重新配对"
                 );
             }
+            if s.last == server.address()
+                && s.direct
+                    .as_ref()
+                    .is_some_and(|d| d.address() == server.address())
+            {
+                return Ok(false);
+            }
             s.direct = Some(server.clone());
             s.last = server.address().to_owned();
             Ok(true)
         })
+    }
+
+    pub async fn server_link(&self, link: &ServerLink, id: &str) -> Result<NativeClient> {
+        let saved = self.read()?.direct;
+        NativeClient::from_server_link(link, id, saved.as_ref())
+            .await
+            .context("无法核验直连链接，请检查 Route 地址、指纹和本机信任记录")
+    }
+
+    pub async fn device_link(&self, link: &DeviceLink, id: &str) -> Result<NativeClient> {
+        // This SDK operation unseals the offline offer locally. Keep the device
+        // lock through verification and the atomic replacement of the checkpoint.
+        let lock = self.lock()?;
+        let mut state = self.read()?;
+        let device = state
+            .device
+            .as_ref()
+            .context("请先在设备配对中生成公钥，让管理员为本机签发专属码")?;
+        let previous = if let Some(binding) = &device.binding {
+            let offer: serde_json::Value =
+                serde_json::from_str(&binding.offer).context("本机配对记录无效")?;
+            ensure!(
+                offer["format"] == 1 && offer.get("directory").is_none(),
+                "当前设备已经绑定在线目录，不能改用离线专属码"
+            );
+            Some((binding.pin.as_str(), &binding.mark))
+        } else {
+            None
+        };
+        let (client, mark) = NativeClient::from_device_link(link, &device.secret, previous, id)
+            .await
+            .context("专属码与本机不匹配、已过期或版本过旧")?;
+        let checkpoint = Checkpoint {
+            store: self.clone(),
+            public: device.public.clone(),
+            pin: link.fingerprint().to_owned(),
+            offer: link.pairing_file(),
+        };
+        if checkpoint.apply(&mut state, mark, true)? {
+            self.persist(&state, &lock)
+                .context("保存配对版本失败，已停止连接")?;
+        }
+        Ok(client)
     }
 
     /// A new direct address must be explicitly verified before use. A saved
@@ -249,7 +309,6 @@ impl Store {
                 let trusted = self.read()?.direct.filter(|d| d.address() == address);
                 if let Some(server) = trusted {
                     let client = NativeClient::new(server, id)?;
-                    self.remember(client.server())?;
                     Ok(Some(client))
                 } else {
                     Ok(None)

@@ -170,8 +170,8 @@ textarea { display: block; width: 100%; padding: 10px 13px; resize: vertical; -w
   h1 { font-size: 26px }
   p { font-size: 14px; margin-top: 10px }
   #setup:not([data-phase="offline"]) .art { width: min(65%, 25vh, 260px) }
-  #setup:is([data-phase="trust"], [data-phase="credentials"], [data-phase="pairing"]) .scene { height: calc(66px + var(--top)); padding: 0 }
-  #setup:is([data-phase="trust"], [data-phase="credentials"], [data-phase="pairing"]) .art { display: none }
+  #setup:is([data-phase="trust"], [data-phase="review"], [data-phase="credentials"], [data-phase="pairing"]) .scene { height: calc(66px + var(--top)); padding: 0 }
+  #setup:is([data-phase="trust"], [data-phase="review"], [data-phase="credentials"], [data-phase="pairing"]) .art { display: none }
   #setup[data-phase="verify"] .art { width: min(60%, 20vh, 240px) }
   #account { margin-top: 17px }
 }

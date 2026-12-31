@@ -203,12 +203,14 @@ jobs:
             python3 -B tests/reign.py "${flags[@]}" --upgrade-from "$RUNNER_TEMP/previous" --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/reign.py --service-only --managed --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/directory_move.py --package-dir "$RUNNER_TEMP/current"
+            python3 -B tests/links.py --package-dir "$RUNNER_TEMP/current"
           else
             # Only test keys are generated on a runner. Only the ELF leaves it.
             export REMOTE_TEST_SERVER="$PWD/remote-server"
             python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
             python3 -B tests/reign.py --service-only --managed
             python3 -B tests/directory_move.py
+            python3 -B tests/links.py
           fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: inputs.platform == 'all' || inputs.platform == 'linux' || inputs.platform == matrix.platform

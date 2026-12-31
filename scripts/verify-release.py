@@ -147,6 +147,8 @@ def check_app(path, kind):
         if kind == "android":
             native = z.read("lib/arm64-v8a/libremote_core.so")
             check(native.startswith(b"\x7fELF") and native[18:20] == b"\xb7\0", "Expected Android ARM64")
+            check(any(b"Ldev/ran/remote/ScanActivity;" in z.read(name) for name in z.namelist()
+                      if re.fullmatch(r"classes\d*\.dex", name)), "Missing Android QR scanner")
             z.getinfo("lib/arm64-v8a/libjnidispatch.so")
             z.getinfo("res/mipmap-anydpi-v26/ic_launcher.xml")
             z.getinfo("res/drawable/ic_launcher_background.xml")
@@ -171,8 +173,10 @@ def check_app(path, kind):
             check_apple(z.read(exe))
             check(z.getinfo(exe).external_attr >> 16 & 0o111, "Lost executable bit")
             if kind == "ios":
+                check(info.get("NSCameraUsageDescription"), "Missing QR scanner permission")
                 check_apple(z.read(root + "PlugIns/Broadcast.appex/Broadcast"))
                 ext = plistlib.loads(z.read(root + "PlugIns/Broadcast.appex/Info.plist"))
+                check("NSCameraUsageDescription" not in ext, "Camera permission in broadcast extension")
                 check(ext["CFBundleShortVersionString"] == APPLE_VERSION and
                       ext["CFBundleVersion"] == build and
                       ext["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".broadcast",

@@ -59,6 +59,10 @@
     event.preventDefault();
     if (state.phase !== "offline" || pairing) return;
     const value = issuer.value.trim();
+    if (value.includes("#")) {
+      issuer.value = "";
+      return inspectLink(value);
+    }
     const address = value.includes("://") ? value : "route://" + value;
     // The SDK validates the actual address. Never forward account URLs,
     // credentials, query strings, or an unbound permanent ID for discovery.
@@ -69,6 +73,18 @@
     }
     issuer.value = address;
     send("login", { issuer: address });
+  };
+
+  function inspectLink(value) {
+    if (new TextEncoder().encode(value).length > 2300) return status("连接链接过长，请使用配对文件。", true);
+    // Only the native SDK parses the fragment. Never navigate or normalize a QR link.
+    send("link", { value });
+  }
+  el("scanCode").onclick = () => {
+    if (state.phase === "offline" && !pairing) send("scan");
+  };
+  el("confirmLink").onclick = () => {
+    if (state.phase === "review") send("confirmLink", { attempt: state.attempt });
   };
 
   el("showPairing").onclick = () => {
@@ -100,6 +116,10 @@
     event.preventDefault();
     if (!pairing || state.phase !== "offline") return;
     const offer = el("offer").value.trim(), pin = pinValue("pairPin");
+    if (offer.startsWith("route://")) {
+      el("offer").value = "";
+      return inspectLink(offer);
+    }
     if (!state.devicePublic || !offer || new TextEncoder().encode(offer).length > 16384) {
       return status("请粘贴管理员为本机签发的完整配对配置，最大 16 KiB。", true);
     }
@@ -133,18 +153,28 @@
       }
       firstSnapshot = false;
       if (pairing) el("setup").dataset.phase = "pairing";
+      show("scanCode", mobile);
       show("forget", Boolean(state.savedAddress || state.devicePublic));
       show("useId", Boolean(state.boundId && state.savedAddress !== state.boundId));
       el("devicePublic").value = state.devicePublic || "";
       el("copyPublic").disabled = !state.devicePublic;
-      text("showPairing", state.devicePublic ? "查看公钥与配对配置" : "使用设备配对");
+      text("showPairing", state.devicePublic ? "查看公钥与配对" : "设备配对");
     } else if (page === "login") {
       text("progress", state.message || "正在连接 Reign");
-    } else if (page === "trust" || page === "credentials") {
+    } else if (page === "trust" || page === "review" || page === "credentials") {
       if (pairing) {
         switchPairing(false);
         el("setup").dataset.phase = page;
       }
+      const review = page === "review";
+      const device = state.linkKind === "device";
+      show("verifyServer", !review);
+      show("reviewButtons", review);
+      text("verifyTitle", review ? (device ? "确认设备专属码" : "确认服务器链接") : "核对服务器指纹");
+      text("verifyHint", review
+        ? "请核对" + (device ? "入口 ID 和配对指纹" : "服务器地址和根证书指纹") +
+          "。仅在来源为可信管理页或已核实的管理员时继续。来源不明请取消。"
+        : "首次连接，请通过可信渠道向管理员获取完整指纹，确认与下方一致。");
       all(".endpoint").forEach(item => { item.textContent = state.issuer; });
       el("serverPin").replaceChildren(...(state.serverPin?.match(/.{1,8}/g) || []).map(group => {
         const part = document.createElement("span");
@@ -241,7 +271,7 @@
     }
 
     for (const section of ["offline", "login", "trust", "credentials", "idle", "waiting", "verify", "connecting", "sharing"]) {
-      show(section, page === section);
+      show(section, page === section || (page === "review" && section === "trust"));
     }
     if (previous.phase !== state.phase) {
       document.activeElement?.blur();
@@ -278,7 +308,7 @@
     }
     // The login and verification instructions are already present in the form.
     const duplicate = ["login", "verify", "sharing"].includes(page) || (page === "waiting" && state.code);
-    status(duplicate ? "" : state.message, ["offline", "idle", "credentials", "trust"].includes(page));
+    status(duplicate ? "" : state.message, ["offline", "idle", "credentials", "trust", "review"].includes(page));
   }
 
   // One decode in flight, one replaceable latest frame. A late callback must

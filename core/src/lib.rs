@@ -187,7 +187,8 @@ impl Client {
                     let _ = dispatch.idle.try_send(Action::Command(cmd));
                 }
             }
-            "login" | "trust" | "authenticate" | "deviceKey" | "forget" | "host" | "join"
+            "login" | "link" | "confirmLink" | "trust" | "authenticate" | "deviceKey"
+            | "forget" | "host" | "join"
                 if dispatch.active.is_none() =>
             {
                 let _ = dispatch.idle.try_send(Action::Command(cmd));
@@ -375,18 +376,22 @@ impl Driver {
                 ensure!(cmd["confirm"] == true, "请确认清除本机配对记录");
                 self.store.forget().context("清除本机配对记录失败")
             }
+            Some("link") if self.account.is_none() && self.pending.is_none() => {
+                self.pending = Some(Pending::inspect(cmd["value"].as_str().unwrap_or_default())?);
+                Ok(())
+            }
             Some("login") if self.account.is_none() && self.pending.is_none() => {
                 self.ui.state(&self.snapshot(), "login", "正在连接 Reign");
                 self.pending = Some(Pending::start(self.platform, &self.store, &cmd).await?);
                 Ok(())
             }
-            Some("trust" | "authenticate") if self.account.is_none() => {
+            Some("trust" | "confirmLink" | "authenticate") if self.account.is_none() => {
                 ensure!(
                     self.pending.as_ref().is_some_and(|p| p.matches(&cmd)),
                     "请重新确认当前登录请求"
                 );
                 let pending = self.pending.take().context("请先连接服务器")?;
-                if cmd["type"] == "trust" {
+                if cmd["type"] != "authenticate" {
                     self.ui.state(&self.snapshot(), "login", "正在获取授权信息");
                     self.pending = Some(pending.trust(self.platform, &self.store, &cmd).await?);
                 } else {

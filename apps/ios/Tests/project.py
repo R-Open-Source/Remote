@@ -38,6 +38,8 @@ for target, folder in zip(root["targets"], ["App", "Broadcast"]):
     if folder == "App":
         assert names.issuperset({"styles.css", "index.html", "app.js", "icon.png", "Broadcast.appex", "Assets.xcassets"})
         assert "screen-capture" in info["UIBackgroundModes"]
+        assert "Reign" in info["NSCameraUsageDescription"]
     else:
+        assert "NSCameraUsageDescription" not in info
         assert info["NSExtension"]["NSExtensionPrincipalClass"].endswith(".SampleHandler")
 print("Xcode project references and target membership passed")

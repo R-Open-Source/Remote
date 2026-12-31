@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
 
 class BoundariesTest {
     @Test fun authOnlyAllowsUiSteps() {
-        for (type in listOf("login", "trust", "authenticate", "deviceKey", "forget", "logout")) {
+        for (type in listOf("scan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget", "logout")) {
             assertTrue(Boundaries.allowCommand(type))
         }
         for (type in listOf("password", "token", "export", "import", "remote_start_at")) {

@@ -8,6 +8,7 @@ case "${1:-device}" in
         triple=aarch64-apple-ios
         arch=arm64
         destination='generic/platform=iOS'
+        signing=(CODE_SIGNING_ALLOWED=NO)
         ;;
     simulator)
         sdk=iphonesimulator
@@ -15,6 +16,9 @@ case "${1:-device}" in
         triple=aarch64-apple-ios-sim
         if [[ "$arch" == x86_64 ]]; then triple=x86_64-apple-ios; fi
         destination='generic/platform=iOS Simulator'
+        # Sign both simulator executables locally, including their App Group.
+        # The device archive still requires the distributor's own identity.
+        signing=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
         ;;
     *) echo "Usage: $0 [device|simulator]" >&2; exit 2 ;;
 esac
@@ -32,7 +36,7 @@ cargo build --locked --release -p remote-core --lib --target "$triple" --target-
 derived="$PWD/target/ios-$sdk"
 xcodebuild -project apps/ios/Remote.xcodeproj -scheme Remote -configuration Release \
     -sdk "$sdk" -destination "$destination" -derivedDataPath "$derived" \
-    ARCHS="$arch" CODE_SIGNING_ALLOWED=NO build
+    ARCHS="$arch" "${signing[@]}" build
 
 app="$derived/Build/Products/Release-$sdk/Remote.app"
 for item in Remote PlugIns/Broadcast.appex/Broadcast ui/index.html ui/app.js ui/styles.css ui/icon.png; do
@@ -47,4 +51,4 @@ for executable in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do
         xcrun strip -S -x "$executable"
     fi
 done
-printf '未签名应用位于 %s\n' "$app"
+printf '%s 构建位于 %s\n' "$sdk" "$app"

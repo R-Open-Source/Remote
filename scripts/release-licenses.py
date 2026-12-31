@@ -20,6 +20,9 @@ EXTRA = {
     "java-native-access/jna/5.17.0/LICENSE": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1",
     "java-native-access/jna/5.17.0/AL2.0": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     "java-native-access/jna/5.17.0/native/libffi/LICENSE": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388",
+    "zxing/zxing/zxing-3.5.4/LICENSE": "3f62881f0566227a24b12e5a754cc79f39aaa94883038e95c94812e1f50af42f",
+    "zxing/zxing/zxing-3.5.4/NOTICE": "4db4b60aace29ec6c5c4f13ca9cac1930d3c0c54bcc67dceead0c10771120e66",
+    "journeyapps/zxing-android-embedded/v4.3.0/COPYING": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
     "OpenByteDev/dlopen2/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE": "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2",
     "rusticata/asn1-rs/a20e5f7319c896737ad0f2557037817b91ad854f/LICENSE-MIT": "a5c61b93b6ee1d104af9920cf020ff3c7efe818e31fe562c72261847a728f513",
@@ -45,7 +48,9 @@ def notices(packages):
         "Components vary across targets. The list includes build and test dependencies.\n"
         "Rust package sources: https://crates.io/crates/<name>/<version>\n"
         "The Windows archive contains the .NET and WebView2 notices under licenses/.\n"
-        "Android includes Kotlin 2.1.20, JNA 5.17.0 (Apache-2.0) and libffi.",
+        "Android includes Kotlin 2.1.20, JNA 5.17.0 (Apache-2.0) and libffi.\n"
+        "QR scanning uses ZXing Core 3.5.4 and JourneyApps ZXing Android Embedded 4.3.0 "
+        "(Apache-2.0, ZXing authors and Journey Mobile).",
     ]
     texts = defaultdict(list)
     index = []

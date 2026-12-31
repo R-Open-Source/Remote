@@ -20,9 +20,9 @@ data=$(xcrun simctl get_app_container "$device" "$id" data)
 marker="$data/Library/Caches/remote-ui-check"
 rm -f "$marker"
 echo "Launching Remote on $(uname -m)"
-pid=$(xcrun simctl launch "$device" "$id" --check-ui | awk '{print $NF}')
+pid=$(xcrun simctl launch "$device" "$id" --check-ui | awk '{print $NF}') || pid=""
 for attempt in {1..60}; do
-    if ! kill -0 "$pid" 2>/dev/null; then
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
         echo "Remote exited before showing its first screen on poll $attempt" >&2
         break
     fi

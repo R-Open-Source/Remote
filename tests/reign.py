@@ -245,14 +245,14 @@ def disposable(tmp, publisher, private=False, older=None):
             env["REIGN_BIND"] = f"127.0.0.1:{port}"
         profile = portal.provision(tmp, env, name="remote-tests") if private else None
 
-        def cli(*args):
+        def cli(*args, text=True):
             return subprocess.run(
                 [BIN / "reign", *args],
                 cwd=tmp,
                 env=env,
                 check=True,
                 capture_output=True,
-                text=True,
+                text=text,
                 timeout=30,
             )
 

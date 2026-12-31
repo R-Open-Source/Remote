@@ -194,7 +194,16 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
             }
             #endif
             beginBroadcast()
-        case "login", "trust", "authenticate", "deviceKey", "forget", "join", "approve", "input", "rift":
+        case "scan" where phase == "offline" && pipe == nil && listener == nil && presentedViewController == nil:
+            let scanner = LinkScanner()
+            scanner.modalPresentationStyle = .fullScreen
+            scanner.onLink = { [weak self] value in
+                guard let self, !self.closed, self.phase == "offline",
+                      self.pipe == nil, self.listener == nil else { return }
+                Bridge.send(["type": "link", "value": value])
+            }
+            present(scanner, animated: true)
+        case "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget", "join", "approve", "input", "rift":
             if pipe == nil && listener == nil { Bridge.send(command) }
         default:
             break
@@ -244,7 +253,9 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 const button = document.querySelector('#signin .primary');
                 const field = document.querySelector('#issuer');
+                const scan = document.querySelector('#scanCode');
                 return payload.message === '' && document.getElementById('localName').textContent === 'iOS'
+                    && scan.getBoundingClientRect().width > 0 && scan.textContent.includes('扫描')
                     && logo.naturalWidth > 0 && document.styleSheets.length > 0
                     && field.getBoundingClientRect().width > 0 && field.placeholder.startsWith('route://')
                     && button.getBoundingClientRect().height > 0 && button.textContent.includes('Reign');

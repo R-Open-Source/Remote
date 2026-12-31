@@ -37,11 +37,12 @@ internal static class Core
         v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
 
     public static bool IsUiCommand(string type) => type is
-        "ready" or "login" or "trust" or "authenticate" or "deviceKey" or "forget" or
+        "ready" or "login" or "link" or "confirmLink" or "trust" or "authenticate" or "deviceKey" or "forget" or
         "logout" or "host" or "join" or "approve" or "stop" or "input" or "rift";
 
     public static bool CheckPolicy() =>
         IsUiCommand("ready") && IsUiCommand("trust") && IsUiCommand("authenticate") &&
+        IsUiCommand("link") && IsUiCommand("confirmLink") && !IsUiCommand("scan") &&
         !IsUiCommand("openUrl") && !IsUiCommand("captureError") &&
         !IsUiCommand("remote_import_login") && !IsUiCommand("remote_start_at");
 }

@@ -1,7 +1,8 @@
 use crate::trust::{Store, valid_pin};
 use anyhow::{Context, Result, bail, ensure};
 use reign_client::{
-    NativeClient, NativeLogin, PairingCandidate, TokenResponse, Tokens, TrustedServer, route,
+    ConnectionLink, NativeClient, NativeLogin, PairingCandidate, TokenResponse, Tokens,
+    TrustedServer, route,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -25,6 +26,7 @@ fn now() -> u64 {
 }
 
 enum Stage {
+    Link(ConnectionLink),
     Trust {
         address: String,
         candidate: PairingCandidate,
@@ -42,17 +44,35 @@ pub(super) struct Pending {
 }
 
 impl Pending {
+    /// Scanned and pasted text are untrusted. Parse only, without network
+    /// access or any changes to existing pins, until the user approves.
+    pub fn inspect(raw: &str) -> Result<Self> {
+        let raw = raw.trim();
+        ensure!(
+            raw.len() <= 2300 && raw.is_ascii(),
+            "Reign 连接链接过长或编码无效"
+        );
+        let link = raw
+            .parse::<ConnectionLink>()
+            .context("无效的 Reign 连接码，请核对原始链接和完整指纹")?;
+        Ok(Self {
+            attempt: format!("{:032x}", rand::random::<u128>()),
+            deadline: Instant::now() + Duration::from_secs(300),
+            stage: Stage::Link(link),
+        })
+    }
+
     pub async fn start(platform: &str, store: &Store, cmd: &Value) -> Result<Self> {
         let id = client_id(platform);
         if let Some(offer) = cmd["offer"].as_str() {
             let pin = cmd["pin"].as_str().unwrap_or_default();
             let client = store.pair(id, Some((offer, pin)), None).await?;
-            return Self::begin(client).await;
+            return Self::begin(client, store).await;
         }
         let address = cmd["issuer"].as_str().unwrap_or_default().trim();
         ensure!(address.len() <= 512, "服务器地址过长");
         if let Some(client) = store.known(address, id).await? {
-            return Self::begin(client).await;
+            return Self::begin(client, store).await;
         }
         let candidate = NativeClient::discover(address)
             .await
@@ -68,24 +88,33 @@ impl Pending {
     }
 
     pub async fn trust(self, platform: &str, store: &Store, cmd: &Value) -> Result<Self> {
-        let Stage::Trust { candidate, .. } = self.stage else {
-            bail!("请重新连接")
+        let id = client_id(platform);
+        let client = match self.stage {
+            Stage::Trust { candidate, .. } => {
+                let pin = cmd["pin"].as_str().unwrap_or_default().trim();
+                ensure!(valid_pin(pin), "请输入管理员提供的完整 64 位指纹");
+                NativeClient::new(candidate.verify(pin)?, id)?
+            }
+            Stage::Link(ConnectionLink::Direct(link)) => store.server_link(&link, id).await?,
+            Stage::Link(ConnectionLink::Device(link)) => store.device_link(&link, id).await?,
+            Stage::Consent { .. } => bail!("请重新连接"),
         };
-        let pin = cmd["pin"].as_str().unwrap_or_default().trim();
-        ensure!(valid_pin(pin), "请输入管理员提供的完整 64 位指纹");
-        let trusted = candidate.verify(pin)?;
-        let client = NativeClient::new(trusted, client_id(platform))?;
-        store
-            .remember(client.server())
-            .context("无法保存服务器信任记录，已停止登录")?;
-        Self::begin(client).await
+        Self::begin(client, store).await
     }
 
-    async fn begin(client: NativeClient) -> Result<Self> {
+    async fn begin(client: NativeClient, store: &Store) -> Result<Self> {
         let login = client
             .begin(SCOPES)
             .await
             .context("无法发起登录，请检查 Reign 版本、服务器证书、目录和 Remote 服务状态")?;
+        // A link with a matching pin can still point at an unavailable or
+        // unrelated endpoint. Persist a direct address only after live login.begin.
+        if !client.server().address().starts_with("route://id/")
+            && let Err(e) = store.remember(client.server())
+        {
+            let _ = tokio::time::timeout(Duration::from_secs(3), login.cancel()).await;
+            return Err(e.context("服务器信任记录不一致或无法保存，已停止登录"));
+        }
         let lifetime = login.consent.expires_in.min(120);
         Ok(Self {
             attempt: format!("{:032x}", rand::random::<u128>()),
@@ -100,6 +129,20 @@ impl Pending {
     pub fn render(&self, state: &mut Value) {
         state["attempt"] = self.attempt.as_str().into();
         match &self.stage {
+            Stage::Link(link) => {
+                let (kind, address, pin) = match link {
+                    ConnectionLink::Direct(d) => {
+                        ("direct", d.address().to_owned(), d.fingerprint())
+                    }
+                    ConnectionLink::Device(d) => {
+                        ("device", format!("route://id/{}", d.id()), d.fingerprint())
+                    }
+                };
+                state["phase"] = "review".into();
+                state["linkKind"] = kind.into();
+                state["issuer"] = address.into();
+                state["serverPin"] = pin.into();
+            }
             Stage::Trust { address, candidate } => {
                 state["phase"] = "trust".into();
                 state["issuer"] = address.as_str().into();
@@ -128,6 +171,7 @@ impl Pending {
             && matches!(
                 (&self.stage, cmd["type"].as_str()),
                 (Stage::Trust { .. }, Some("trust"))
+                    | (Stage::Link(_), Some("confirmLink"))
                     | (Stage::Consent { .. }, Some("authenticate"))
             )
     }
@@ -292,5 +336,36 @@ impl Account {
 
     pub async fn logout(&self) -> Result<()> {
         self.client.revoke(self.tokens()?).await
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    #[test]
+    fn scan_or_paste_requires_separate_source_confirmation() {
+        let pin = "abcd".repeat(16);
+        let raw = format!("route://EXAMPLE.org#sha256={pin}");
+        let pending = Pending::inspect(&raw).unwrap();
+        let mut state = json!({});
+        pending.render(&mut state);
+        assert_eq!(state["phase"], "review");
+        assert_eq!(state["issuer"], "route://example.org:8788");
+        assert_eq!(state["serverPin"], pin);
+        assert!(!state.to_string().contains(&raw));
+        assert!(!pending.matches(&json!({"type":"authenticate","attempt":state["attempt"]})));
+        assert!(!pending.matches(&json!({"type":"confirmLink","attempt":"expired"})));
+        assert!(pending.matches(&json!({"type":"confirmLink","attempt":state["attempt"]})));
+        for bad in [
+            "route://host",
+            "route://host#unexpected",
+            "https://host",
+            "route://user@host",
+            "route://host#sha256=00",
+            &format!("{raw}#extra"),
+            &"a".repeat(2301),
+        ] {
+            assert!(Pending::inspect(bad).is_err());
+        }
     }
 }
