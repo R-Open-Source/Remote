@@ -144,6 +144,32 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
     }
 
     private func emit(_ payload: Message, frame: Bool = false) {
+        #if targetEnvironment(simulator) || targetEnvironment(macCatalyst)
+        // Check the first real Rust state, not just the static offline HTML.
+        // Only the simulator smoke launch writes a fixed, non-sensitive marker.
+        if ProcessInfo.processInfo.arguments.contains("--check-ui"),
+           payload["phase"] as? String == "offline" {
+            web.callAsyncJavaScript("""
+                window.remoteEvent(payload);
+                const logo = document.querySelector('.brand img');
+                await logo.decode();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const button = document.querySelector('#signin .primary');
+                const field = document.querySelector('#issuer');
+                return payload.message === '' && document.getElementById('localName').textContent === 'iOS'
+                    && logo.naturalWidth > 0 && document.styleSheets.length > 0
+                    && field.getBoundingClientRect().width > 0 && field.placeholder.startsWith('route://')
+                    && button.getBoundingClientRect().height > 0 && button.textContent.includes('Reign');
+                """, arguments: ["payload": payload], in: nil, in: .page) { result in
+                let passed = (try? result.get() as? Bool) == true
+                let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? Data((passed ? "ready" : "failed").utf8)
+                    .write(to: folder.appendingPathComponent("remote-ui-check"), options: .atomic)
+            }
+            return
+        }
+        #endif
         if frame { sendingFrame = true }
         web.callAsyncJavaScript("window.remoteEvent(payload)", arguments: ["payload": payload],
                                 in: nil, in: .page) { [weak self] _ in
