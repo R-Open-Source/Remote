@@ -291,9 +291,10 @@
     show("joining", !host || !state.code);
     text("inviteCode", state.code?.replace(/^(\d{4})(\d{4})$/, "$1 $2"));
     text("fingerprint", state.fingerprint);
-    show("stunInfo", Boolean(state.stun));
+    show("stunInfo", Boolean(state.stun || state.serverProbe));
     text("stunInfo", state.stun ? " 确认后若无法直连，将向 " + state.stun +
-      " 查询本机 UDP 公网地址。该服务可见 IP 和端口。" : "");
+      " 查询本机 UDP 公网地址。该服务可见 IP 和端口。" :
+      state.serverProbe ? " 双方确认后，必要时 Remote Server 会通过 Reign 获取本机的 IP 和 UDP 端口，用于尝试直连。" : "");
     if (page === "verify") {
       if (previous.fingerprint !== state.fingerprint || previous.phase !== page) {
         el("control").checked = el("rift").checked = false;

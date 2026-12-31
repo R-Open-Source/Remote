@@ -52,3 +52,6 @@ for executable in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do
     fi
 done
 printf '%s 构建位于 %s\n' "$sdk" "$app"
+if [[ "$sdk" == iphoneos ]]; then
+    python3 -B scripts/apple-installers.py "${REMOTE_DIST:-dist}" --target ios --bundle "$app"
+fi

@@ -1,5 +1,7 @@
 # Remote for iPhone 和 iPad
 
+[下载待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-iOS-arm64-unsigned.ipa) · [下载设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-iOS-arm64-unsigned.zip)。两种文件都包含 Remote 和 Broadcast 扩展。真机安装前须为两者签名并配置共享的 App Group，详见[构建和签名](#构建和签名)。
+
 支持 iOS / iPadOS 17 及以上。登录页支持扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
 
 - **作为主控端**，可查看对端画面，在对方允许后使用触摸、键盘和文本输入。目标桌面已安装 Rift 且允许打开终端时，可点「Rift」。
@@ -26,7 +28,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 ./apps/ios/build.sh simulator
 ```
 
-Intel Mac 模拟器改用 `x86_64-apple-ios`。模拟器构建使用本地签名，真机包保持未签名。脚本生成 Rust 静态库，检查主程序、扩展和本地页面资源。真机包在 `target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app`。使用模拟器可验证界面和主控流程，系统直播及跨应用后台共享需要真机验收。
+Intel Mac 模拟器改用 `x86_64-apple-ios`。模拟器构建使用本地签名，真机包保持未签名。脚本生成 Rust 静态库，检查主程序、扩展和本地页面资源。真机构建默认在 `dist/` 生成待签名 IPA 和 ZIP，应用本体在 `target/ios-iphoneos/Build/Products/Release-iphoneos/Remote.app`。使用模拟器可验证界面和主控流程，系统直播及跨应用后台共享需要真机验收。
 
 真机安装请先在 [Remote.xcconfig](Remote.xcconfig) 将 `REMOTE_BUNDLE_ID` 设为自己的唯一标识，例如 `com.example.remote`。用 Xcode 打开 [Remote.xcodeproj](Remote.xcodeproj)，在 Remote 和 Broadcast 两个目标选择相同签名团队，两者共用 `group.com.example.remote` 形式的 App Group。保留扩展的 `.broadcast` 后缀。两个目标的配置文件与描述文件都需要包含该 [App Groups 权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.application-groups)。选择 Remote scheme、目标真机，执行 Run。
 

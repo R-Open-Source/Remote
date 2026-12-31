@@ -1,6 +1,6 @@
 //! No screen or input passes through this stream. Both clients have already
 //! approved the pins. Even the rendezvous service sees only TLS records here.
-use super::{Pair, Signal, Signalling};
+use super::{Observation, Pair, Signal, Signalling};
 use crate::Connectivity;
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -171,13 +171,25 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Wire<T> {
         observer: &str,
         v6: bool,
         net: Connectivity,
+        mapping: Option<Observation>,
     ) -> Result<Option<Channel>> {
         let local = if matches!(net, Connectivity::Isolated | Connectivity::TcpOnly)
             || (v6 && net == Connectivity::PunchOnly)
         {
             None
         } else {
-            Punch::gather(observer, v6).await
+            let mapped = match mapping {
+                Some(probe) if observer.is_empty() => {
+                    Punch::via_gateway(probe.endpoint, |addr| probe.query(addr)).await
+                }
+                _ => None,
+            };
+            match mapped {
+                Some(candidate) => Some(candidate),
+                // The test harness can exclude all non-translated candidates.
+                None if net == Connectivity::PunchOnly && observer.is_empty() => None,
+                None => Punch::gather(observer, v6).await,
+            }
         };
         let Step::Offer { candidate } = self
             .exchange(Step::Offer {
@@ -225,6 +237,7 @@ impl Pair {
         &self,
         signal: &mut Signalling,
         net: Connectivity,
+        mut mapping: Option<Observation>,
     ) -> Result<Option<Channel>> {
         let Some(policy) = self.policy.as_ref() else {
             return self.direct(signal, net == Connectivity::Isolated).await;
@@ -245,7 +258,8 @@ impl Pair {
             return Ok(Some(channel));
         }
         for v6 in [true, false] {
-            if let Some(channel) = wire.punch(self, &policy.stun, v6, net).await? {
+            let probe = mapping.take_if(|p| p.endpoint.is_ipv6() == v6);
+            if let Some(channel) = wire.punch(self, &policy.stun, v6, net, probe).await? {
                 return Ok(Some(channel));
             }
         }

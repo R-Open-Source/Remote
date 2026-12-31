@@ -88,6 +88,47 @@ struct Pair {
     policy: Option<paths::Policy>,
 }
 
+/// Ephemeral, native-only inputs for a second, QUIC-only Route connection.
+/// Its access proof is zeroized on drop and never enters the peer tunnel.
+pub(super) struct Observation {
+    pub endpoint: SocketAddr,
+    pub signal: String,
+    pub roots: route::RootCertStore,
+    pub credentials: route::Credentials,
+}
+
+impl Observation {
+    async fn query(self, local: SocketAddr) -> Option<SocketAddr> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Reply {
+            endpoint: SocketAddr,
+        }
+        let mut config = route::ClientConfig::new(local, "route.reign.invalid", self.roots);
+        config.settings.paths = route::Paths::Quic;
+        config.settings.connect_timeout = Duration::from_millis(1500);
+        let conn = config.connect(self.credentials).await.ok()?;
+        let op = Open::new(
+            "remote",
+            1,
+            "udp.observe",
+            Mode::Unary,
+            Codec::Json,
+            Protection::Transport,
+            2000,
+        );
+        let reply = conn
+            .unary(op, json!({"session":self.signal}).to_string())
+            .await;
+        conn.close();
+        let raw = reply.ok()?;
+        if raw.len() > 128 || !raw.starts_with(b"{") {
+            return None;
+        }
+        Some(serde_json::from_slice::<Reply>(&raw).ok()?.endpoint)
+    }
+}
+
 impl Session {
     pub async fn run(&mut self, conn: &Connection, host: bool, code: String) -> Result<()> {
         let list = Open::new(
@@ -100,20 +141,26 @@ impl Session {
             5000,
         );
         let available: serde_json::Value = serde_json::from_slice(&conn.unary(list, "{}").await?)?;
+        let operations = available["services"]
+            .as_array()
+            .and_then(|services| {
+                services
+                    .iter()
+                    .find(|s| {
+                        s["service_id"] == "remote" && s["api_major"] == 1 && s["status"] == "ready"
+                    })?
+                    .get("operations")?
+                    .as_array()
+            })
+            .context("请检查 Reign 服务中心的 Remote 服务和当前授权")?;
+        let supports = |name: &str| operations.iter().any(|o| o == name);
         ensure!(
-            available["services"]
-                .as_array()
-                .is_some_and(
-                    |services| services.iter().any(|s| s["service_id"] == "remote"
-                        && s["api_major"] == 1
-                        && s["status"] == "ready"
-                        && s["operations"]
-                            .as_array()
-                            .is_some_and(|ops| ops.iter().any(|o| o == "session.attach")
-                                && ops.iter().any(|o| o == "relay.attach")))
-                ),
+            supports("session.attach") && supports("relay.attach"),
             "请检查 Reign 服务中心的 Remote 服务和当前授权"
         );
+        if !supports("udp.observe") {
+            self.observation = None;
+        }
         let open = Open::new(
             "remote",
             1,
@@ -197,7 +244,7 @@ impl Session {
                 .context("核对超时，已取消本次共享")??;
             let direct = timeout(
                 Duration::from_secs(24),
-                pair.negotiate(&mut signal, self.network),
+                pair.negotiate(&mut signal, self.network, self.observation.take()),
             )
             .await
             .context("直连协商超时")??;
@@ -345,6 +392,9 @@ impl Session {
         } else {
             peer_platform != "iOS"
         };
+        self.state["serverProbe"] = (self.observation.is_some()
+            && policy.as_ref().is_some_and(|p| p.stun.is_empty()))
+        .into();
         self.state["stun"] = policy
             .as_ref()
             .map(|p| p.stun.as_str())

@@ -68,7 +68,7 @@ def validate_mac(package, source, folder, smoke=False):
         run(app / "Contents/MacOS/Remote", "--check-ui")
 
 
-def mac(source, folder):
+def mac(source, folder, smoke=False):
     root = folder / "root"
     run("ditto", "-x", "-k", source, root)
     info = plistlib.loads((root / "Remote.app/Contents/Info.plist").read_bytes())
@@ -120,7 +120,7 @@ def mac(source, folder):
         encoding="utf-8",
     )
     run("productbuild", "--distribution", dist, "--package-path", folder, output)
-    validate_mac(output, source, folder, smoke=True)
+    validate_mac(output, source, folder, smoke=smoke)
     return output
 
 
@@ -169,24 +169,43 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--target", choices=("macos", "ios", "both"), default="both")
+    parser.add_argument(
+        "--bundle", type=Path, help="Archive a freshly built Remote.app"
+    )
+    parser.add_argument("--check-ui", action="store_true")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    if args.bundle and (
+        args.target == "both" or args.verify or args.bundle.name != "Remote.app"
+    ):
+        parser.error("Pass a single --target with --bundle /path/to/Remote.app")
     output = (args.out or args.directory).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    for kind, filename, builder, artifact in (
-        ("macos", MAC_ZIP, mac, PACKAGE),
-        ("ios", IOS_ZIP, ios, IPA),
+    for kind, filename, artifact in (
+        ("macos", MAC_ZIP, PACKAGE),
+        ("ios", IOS_ZIP, IPA),
     ):
         if args.target not in {kind, "both"}:
             continue
-        source = args.directory.resolve() / filename
-        verify.check_app(source, kind)
         with tempfile.TemporaryDirectory(dir=output) as temp:
+            source = args.directory.resolve() / filename
+            if args.bundle:
+                source = Path(temp) / filename
+                run(
+                    "ditto", "-c", "-k", "--keepParent", "--norsrc", args.bundle, source
+                )
+            verify.check_app(source, kind)
             if not args.verify:
-                path = builder(source, Path(temp))
+                path = (
+                    mac(source, Path(temp), args.check_ui)
+                    if kind == "macos"
+                    else ios(source, Path(temp))
+                )
+                if args.bundle:
+                    source.replace(output / filename)
                 path.replace(output / artifact)
             elif kind == "macos":
-                validate_mac(output / artifact, source, Path(temp))
+                validate_mac(output / artifact, source, Path(temp), args.check_ui)
             else:
                 validate_ipa(output / artifact, source)
         print(hashlib.sha256((output / artifact).read_bytes()).hexdigest(), artifact)

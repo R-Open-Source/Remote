@@ -98,6 +98,7 @@ struct Session {
     interrupt: route::CancellationToken,
     frames: watch::Receiver<Option<Vec<u8>>>,
     network: Connectivity,
+    observation: Option<session::Observation>,
 }
 
 struct Dispatch {
@@ -273,7 +274,7 @@ impl Driver {
         let mut state = json!({
             "type":"state","phase":"offline","platform":self.platform,"issuer":"","user":"",
             "code":"","peer":"","role":"","fingerprint":"","control":false,"rift":false,
-            "path":"","stun":"","message":""
+            "path":"","stun":"","serverProbe":false,"message":""
         });
         if let Some(account) = &self.account {
             state["phase"] = "idle".into();
@@ -438,6 +439,7 @@ impl Driver {
                     replies: mpsc::channel(16),
                     interrupt: self.interrupt.clone(),
                     network: self.network,
+                    observation: account.observation(&conn),
                 };
                 let result = tokio::select! {
                     biased;

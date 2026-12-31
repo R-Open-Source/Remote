@@ -46,7 +46,9 @@ async fn probe(data: Value) -> Result<()> {
     // A mobile host cannot access desktop APIs. Its camera and input go
     // through the same narrowly scoped native bridge as on a physical device.
     let (first, second) = match data["network"].as_str() {
-        Some("punch" | "blocked-punch") => (Connectivity::PunchOnly, Connectivity::PunchOnly),
+        Some("punch" | "blocked-punch" | "server-punch" | "blocked-server") => {
+            (Connectivity::PunchOnly, Connectivity::PunchOnly)
+        }
         Some("reverse") => (Connectivity::OutboundOnly, Connectivity::Automatic),
         Some("legacy") => (Connectivity::Legacy, Connectivity::Automatic),
         Some("tcp") => (Connectivity::TcpOnly, Connectivity::TcpOnly),
@@ -74,7 +76,10 @@ async fn probe(data: Value) -> Result<()> {
     if matches!(data["network"].as_str(), Some("punch" | "blocked-punch")) {
         ensure!(!a["stun"].as_str().unwrap_or_default().is_empty() && a["stun"] == b["stun"]);
     }
-    if data["network"] == "legacy" {
+    if matches!(
+        data["network"].as_str(),
+        Some("legacy" | "server-punch" | "blocked-server")
+    ) {
         ensure!(a["stun"] == "" && b["stun"] == "");
     }
     let control = data["readonly"] != true;

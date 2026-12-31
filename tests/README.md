@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要 [Reign 0.5.1-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.1-pre.1)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
+需要 [Reign 0.5.1-pre.2 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.1-pre.2)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -30,7 +30,7 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 - 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
 
 - 新版的常规测试还会限制可用路径，分别验证仅被控端能拨出、仅 TCP 可用以及对端使用旧版协商时的连接。
-- `--nat` 需要非回环 IPv4 接口和 macOS 的 `ifconfig` 或 Linux 的 `ip`。本机模拟两个会改写端口的 NAT，只有两边都向对方发包后才允许回包。测试分别验证正常打洞、单向丢掉前四包后继续打洞，以及禁止这些 UDP 探测且普通直连不可用时回退到中继。对每轮成功打洞，检查画面数据确实经过映射端口并能在断线后切到中继。测试不访问公网 STUN，不更改系统路由或防火墙。
+- `--nat` 需要非回环 IPv4 接口和 macOS 的 `ifconfig` 或 Linux 的 `ip`。在 `stun_server` 为空时，使用真实的 Reign 网关和 Remote Server 观察打洞套接字的来源。每对设备只允许两次成功查询，检查业务日志和审计中没有映射 IP。随后配置本地 STUN 验证可选的覆盖路径。本机模拟两个会改写端口的 NAT，只有两边都向对方发包后才允许回包。测试分别验证正常打洞、单向丢掉前四包后继续打洞，以及禁止这些 UDP 探测且普通直连不可用时回退到中继。对每轮成功打洞，检查画面数据确实经过映射端口并能在断线后切到中继。测试不访问公网 STUN，不更改系统路由或防火墙。
 - `--managed` 通过临时管理员页面测试配置范围、错误配置回退、关闭中继、按账号计数、服务重启、备份恢复、撤销授权、日志与审计关联，并检查敏感值没有写入日志。故意提交错误配置时会看到服务就绪失败的提示。旧版 SQLite 恢复点历史不随离线迁移导入。
 
 这些测试覆盖传输和授权。屏幕采集、输入权限、跨网络可达性和 Rift 窗口行为需要各平台另行验证。
@@ -38,6 +38,14 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 ## 验证发行包
 
 要验证已经下载到本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
+
+### 验证 v3 原地更新
+
+分别放置 0.3.0-pre.1 和当前版本的签名包，每个目录都要包含此前核验的 `publisher.pub`。在同一个临时 Reign 中先安装旧包并修改并发设置，再更新服务。检查安装权限提示、旧授权撤销、个人空间与配置保留，并在未填 STUN 地址的情况下验证打洞和中继。
+
+```sh
+python3 -B tests/reign.py --portal --nat --update-from target/previous --package-dir dist
+```
 
 ### 验证离线升级
 

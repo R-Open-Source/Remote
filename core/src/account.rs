@@ -318,6 +318,24 @@ impl Account {
         self.client.connect(self.tokens()?).await
     }
 
+    pub fn observation(&self, conn: &route::Connection) -> Option<crate::session::Observation> {
+        // Only the current Reign connection can supply the destination.
+        // Never take a host, credentials or a trust anchor from the peer.
+        let endpoint = conn.peer().address;
+        if endpoint.ip().is_unspecified() || endpoint.ip().is_multicast() || endpoint.port() == 0 {
+            return None;
+        }
+        Some(crate::session::Observation {
+            endpoint,
+            signal: conn.session_id().to_owned(),
+            roots: self.client.address_config().ok()?.trust,
+            credentials: route::Credentials::new(
+                "reign-access",
+                self.tokens().ok()?.access_token().secret().as_bytes(),
+            ),
+        })
+    }
+
     pub async fn renew(&mut self, conn: &route::Connection) -> Result<()> {
         loop {
             if self.tokens()?.refresh_token().is_none() {

@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import platform
+import re
 import secrets
 import select
 import subprocess
@@ -168,7 +169,7 @@ def migrate(tmp, env, lab, port, password, older):
             v1 = (tmp / "v1.reign").read_bytes()
             assert managed.legacy_version(v1) == 1
             install(admin, csrf, v1)
-            install(admin, csrf, older, upgrading=True)
+            install(admin, csrf, older, upgrading_to="0.2.0-pre.2")
             print("PASS  0.1.1 to v2 via the original Reign 0.4 host", flush=True)
         else:
             install(admin, csrf, older)
@@ -313,19 +314,22 @@ def verify_migration(admin, lab, migrated):
     )
 
 
-def install(admin, csrf, package, upgrading=False):
-    assert ("remote:connect" in admin.call(DISCOVERY)["scopes_supported"]) == upgrading
+def install(admin, csrf, package, upgrading_to=None):
+    scopes = admin.call(DISCOVERY)["scopes_supported"]
+    assert ("remote:connect" in scopes) == bool(upgrading_to)
     damaged = package[:-1] + bytes([package[-1] ^ 1])
     import_file(admin, csrf, damaged, status=400)
     ticket = import_file(admin, csrf, package)
     preview = admin.call(f"{HOME}?preview={ticket}")
     assert "发布签名已验证" in preview
+    if "udp.observe" in preview:
+        assert "申请读取以下操作的 QUIC 来源 IP 和 UDP 端口" in preview
     fields = e2e.Inputs(preview).values
     assert fields["service"] == "remote"
     admin.call(HOME + "/action", dict(fields, action="install"), 303)
     wait_for(
         admin,
-        lambda page: "运行中" in page and (not upgrading or "0.2.0-pre.2" in page),
+        lambda page: "运行中" in page and (not upgrading_to or upgrading_to in page),
     )
     assert "remote:connect" in admin.call(DISCOVERY)["scopes_supported"]
     print(
@@ -366,8 +370,22 @@ def permissions(admin, csrf):
         owner = current
         services = admin.route(("core", "services.list"), token=token)["services"]
         assert len(services) == 1 and services[0]["service_id"] == "remote"
-        assert set(services[0]["operations"]) == {"session.attach", "relay.attach"}
+        assert set(services[0]["operations"]) == {
+            "session.attach",
+            "relay.attach",
+            "udp.observe",
+        }
         limited = admin.tokens("profile", client)["access_token"]
+        observe = ("remote", "udp.observe")
+        admin.route(observe, token=limited, status=403)
+        admin.route(observe, {"session": "unpaired"}, token=token, status=403)
+        admin.route(
+            observe,
+            {"session": "unpaired", "endpoint": "192.0.2.1:8000"},
+            token=token,
+            status=422,
+        )
+        admin.route(observe, {"session": "unpaired"}, token=token, tcp=True, status=503)
         admin.route(SIGNAL, token=limited, bidi=True, status=403)
         admin.route(SIGNAL, token=token, bidi=True, space=second_space, status=403)
         second.route(SIGNAL, token=second_token, bidi=True, space=current, status=403)
@@ -393,11 +411,13 @@ def event(proc, timeout):
     return json.loads(line)
 
 
-def session(admin, relay=False, readonly=False, handover=False, network="auto"):
+def session(
+    admin, relay=False, readonly=False, handover=False, network="auto", address=None
+):
     viewer_client = "remote-mobile" if readonly else CLIENT
     host, viewer = admin.tokens(SCOPE, CLIENT), admin.tokens(SCOPE, viewer_client)
     request = {
-        "address": admin.route_uri,
+        "address": address or admin.route_uri,
         "pin": admin.pin,
         "host": host,
         "viewer": viewer,
@@ -421,6 +441,8 @@ def session(admin, relay=False, readonly=False, handover=False, network="auto"):
         expected = {
             "punch": {"P2P · QUIC · UDP 打洞"},
             "blocked-punch": {"Relay"},
+            "server-punch": {"P2P · QUIC · UDP 打洞"},
+            "blocked-server": {"Relay"},
             "reverse": {"P2P · QUIC · 反向"},
             "tcp": {"P2P · TCP"},
             "legacy": {"P2P · QUIC"},
@@ -481,8 +503,74 @@ def configure(admin, **overrides):
     assert data_fields(admin)["generation"] != fields["generation"]
 
 
+def update(admin, csrf, previous, package):
+    """Upgrade a v3 installation without re-importing its database."""
+    import tomllib
+
+    def personal_space(token):
+        spaces = admin.route(
+            ("core", "spaces.list"), {"service_id": "remote"}, token=token
+        )["spaces"]
+        return spaces[0]["space_id"]
+
+    install(admin, csrf, previous)
+    configure(admin, rooms_per_space=7)
+    old = admin.tokens(SCOPE, CLIENT)["access_token"]
+    space = personal_space(old)
+    services = admin.route(("core", "services.list"), token=old)["services"]
+    assert set(services[0]["operations"]) == {"session.attach", "relay.attach"}
+    assert "可读取 QUIC 来源 IP 和 UDP 端口" not in admin.call(HOME)
+    with (ROOT / "server/service.toml").open("rb") as manifest:
+        version = tomllib.load(manifest)["release"]
+    install(admin, csrf, package, upgrading_to=version)
+    assert "可读取 QUIC 来源 IP 和 UDP 端口" in admin.call(HOME)
+    admin.route(("core", "identity.get"), token=old, status=401)
+    fresh = admin.tokens(SCOPE, CLIENT)["access_token"]
+    assert personal_space(fresh) == space
+    page = admin.call("/admin/data?service=remote")
+    assert re.search(r'name="value\.rooms_per_space"[^>]* value="7"', page)
+    assert re.search(r'name="value\.stun_server"[^>]* value=""', page)
+    print(
+        "PASS  v3 in-place update, UDP permission visible, old grant revoked, space and settings retained",
+        flush=True,
+    )
+
+
 def nat_checks(admin):
-    from nat import two_nats
+    from nat import local_ipv4, server_nats, two_nats
+    from services import exported
+
+    def observations():
+        return [
+            e
+            for e in exported(admin, "/admin/audit/download?service=remote")
+            if e["source"] == "service" and e["action"] == "udp.observe"
+        ]
+
+    before = len(observations())
+
+    # No extra UDP server or configuration. Let the real Route gateway see
+    # the translated ports, and the real Remote service authorize each reply.
+    for blocked, dropped in ((False, 0), (False, 4), (True, 0)):
+        with server_nats(admin.route_uri, blocked, dropped) as address:
+            session(
+                admin,
+                address=address,
+                network="blocked-server" if blocked else "server-punch",
+                handover=not blocked,
+            )
+
+    events = observations()
+    assert len(events) == before + 6
+    assert all(
+        e["target"] == "udp.observe" and e["result"] == "success" for e in events
+    )
+    assert local_ipv4() not in json.dumps(events)
+    assert local_ipv4() not in admin.call("/admin/logs/download?service=remote")
+    print(
+        "PASS  two authorized observations per pair and no mapped addresses in audit or logs",
+        flush=True,
+    )
 
     for blocked, drop_first in ((False, 0), (False, 4), (True, 0)):
         with two_nats(blocked, drop_first) as endpoint:
@@ -493,6 +581,7 @@ def nat_checks(admin):
                 handover=not blocked,
             )
     configure(admin, stun_server="")
+    assert len(observations()) == len(events)
 
 
 def main():
@@ -515,7 +604,12 @@ def main():
     parser.add_argument(
         "--upgrade-from",
         type=Path,
-        help="install an older trusted package directory before the current --package-dir",
+        help="migrate a v2 package through the old Reign host before --package-dir",
+    )
+    parser.add_argument(
+        "--update-from",
+        type=Path,
+        help="update the signed 0.3.0-pre.1 service in place to --package-dir",
     )
     parser.add_argument(
         "--portal",
@@ -551,6 +645,8 @@ def main():
         parser.error("--nat runs paired clients")
     if args.upgrade_from and not args.package_dir:
         parser.error("--upgrade-from also requires --package-dir")
+    if args.update_from and (not args.package_dir or args.upgrade_from):
+        parser.error("--update-from needs --package-dir and a fresh v3 host")
     binaries = [BIN / "reign", Path(e2e.ROUTE)]
     if args.portal or args.upgrade_from or args.previous_sample:
         binaries.append(BIN / "reign-portal")
@@ -584,7 +680,12 @@ def main():
             lab,
             migrated,
         ):
-            install(admin, csrf, package)
+            if args.update_from:
+                previous_key, previous = bundle(tmp, args.update_from)
+                assert previous_key == publisher, "Update must use the same publisher"
+                update(admin, csrf, previous, package)
+            else:
+                install(admin, csrf, package)
             if migrated:
                 verify_migration(admin, lab, migrated)
             second_token = permissions(admin, csrf)

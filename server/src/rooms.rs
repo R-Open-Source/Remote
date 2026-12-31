@@ -80,6 +80,7 @@ struct Room {
     viewer: Option<Device>,
     viewer_port: Option<Port<Bytes>>,
     relay: [Option<Port<Fragment>>; 2],
+    observed: [bool; 2],
     stop: Arc<CancellationToken>,
     paired: CancellationToken,
     agreement: Arc<Agreement>,
@@ -195,6 +196,7 @@ impl Registry {
                     viewer: None,
                     viewer_port: Some(viewer),
                     relay: pipe(4).map(Some),
+                    observed: [false; 2],
                     stop: Arc::new(CancellationToken::new()),
                     paired: CancellationToken::new(),
                     agreement: Arc::new(Agreement::default()),
@@ -227,6 +229,39 @@ impl Registry {
             expires: room.expires,
             port,
         })
+    }
+
+    /// A separate QUIC probe has its own session ID, but must present the same
+    /// authorization as this side's approved signalling stream. No address is
+    /// stored in the registry. Only one observation per side before relay.
+    pub fn observe(&self, probe: &Device, signal: &str) -> Result<CancellationToken> {
+        if signal.is_empty() || signal == probe.session || signal.len() > 128 {
+            return Err(Code::Forbidden);
+        }
+        let mut state = self.state.lock().unwrap();
+        for room in &mut state.rooms {
+            let Some(viewer) = &room.viewer else { continue };
+            if room.stop.is_cancelled()
+                || room.agreement.modern.load(Ordering::SeqCst) != 3
+                || room.agreement.approvals.load(Ordering::SeqCst) != 3
+                || room.relay.iter().any(Option::is_none)
+            {
+                continue;
+            }
+            for (side, owner) in [&room.host, viewer].into_iter().enumerate() {
+                if owner.session == signal
+                    && owner.space == probe.space
+                    && owner.client == probe.client
+                    && owner.grant == probe.grant
+                {
+                    if std::mem::replace(&mut room.observed[side], true) {
+                        return Err(Code::Conflict);
+                    }
+                    return Ok(room.stop.child_token());
+                }
+            }
+        }
+        Err(Code::Forbidden)
     }
 
     /// No peer addresses, room codes or token material appear on the relay.

@@ -1,11 +1,11 @@
 # Run from an x64 Visual Studio Developer PowerShell with an interactive desktop.
-# Publish only the ZIP that passes the native bridge smoke test after extraction.
+# Make the installer from the same ZIP that passed the extracted bridge check.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess -or [Environment]::OSVersion.Platform -ne 'Win32NT') {
     throw 'Use a 64-bit Windows Developer PowerShell session.'
 }
-foreach ($tool in @('dotnet', 'cargo', 'cmake', 'nasm')) {
+foreach ($tool in @('dotnet', 'cargo', 'cmake', 'nasm', 'python')) {
     Get-Command $tool -ErrorAction Stop | Out-Null
 }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -62,12 +62,21 @@ try {
     } finally {
         $test.Dispose()
     }
+    $setupArgs = @()
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        $setupArgs += '--test'
+    }
+    python -B apps/windows/installer.py --directory $work @setupArgs
+    if ($LASTEXITCODE) { throw 'Windows installer validation failed.' }
+    $installer = 'Remote-Windows-x64-Setup.exe'
+    Move-Item -LiteralPath (Join-Path $work $installer) -Destination (Join-Path $dist $installer) -Force
     if ([IO.File]::Exists($output)) {
         [IO.File]::Replace($archive, $output, (Join-Path $work 'previous.zip'))
     } else {
         [IO.File]::Move($archive, $output)
     }
-    Get-FileHash -Algorithm SHA256 -LiteralPath $output
+    $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $output).Hash
+    Write-Output "$zipHash  Remote-Windows-x64.zip"
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $priorRustFlags
     Pop-Location

@@ -21,6 +21,7 @@ use std::{
 use tokio::time::{sleep_until, timeout};
 
 const SIGNAL: &str = "session.attach";
+const OBSERVE: &str = "udp.observe";
 const RELAY: &str = "relay.attach";
 const WAITING: &str = r#"{"type":"waiting"}"#;
 const PAIRED: &str = r#"{"type":"paired"}"#;
@@ -36,7 +37,10 @@ fn subject(open: &Open) -> Result<Device> {
     let ctx = CallContext::from_open(open)?;
     if open.service_id != "remote"
         || open.api_major != 1
-        || open.mode != Mode::Bidi
+        || !matches!(
+            (open.operation.as_str(), open.mode),
+            (OBSERVE, Mode::Unary) | (SIGNAL | RELAY, Mode::Bidi)
+        )
         || open.space_hint.is_some()
         || open.idempotency_key.is_some()
         || ctx.app_id != "remote"
@@ -97,6 +101,16 @@ impl Remote {
         // Bootstrap replaces the request ID with Reign's trusted reference.
         let mut a = Admission::new("remote", open.budget_ms.min(5000));
         match (open.operation.as_str(), open.codec, open.protection) {
+            (OBSERVE, Codec::Json, Protection::Transport) => {
+                if !self.settings.stun_server.is_empty()
+                    || CallContext::from_open(open)?.udp_source.is_none()
+                {
+                    return Err(Code::Unavailable);
+                }
+                a.budget_ms = a.budget_ms.min(2000);
+                a.limits.message_max = 256;
+                a.context = Some(Arc::new(device));
+            }
             (SIGNAL, Codec::Json, Protection::Transport) => {
                 a.context = Some(Arc::new(device));
                 a.limits = limits(32 * 1024, 128 * 1024);
@@ -133,6 +147,28 @@ impl Host for Remote {
             .as_ref()
             .and_then(|d| d.downcast_ref::<Device>())
             .ok_or(Code::Forbidden)?;
+        if call.open.operation == OBSERVE {
+            // The address comes exclusively from the authenticated reverse
+            // OPEN. The peer cannot ask the service to contact a destination.
+            let endpoint = CallContext::from_open(&call.open)?
+                .udp_source
+                .ok_or(Code::Unavailable)?;
+            let first = stream.recv().await?.ok_or(Code::InvalidArgument)?;
+            let query: Observation = parse_object(&first)?;
+            if stream.recv().await?.is_some() {
+                return Err(Code::InvalidArgument);
+            }
+            let stop = self.pairing.registry.observe(device, &query.session)?;
+            return tokio::select! {
+                biased;
+                _ = stop.cancelled() => Err(Code::Revoked),
+                _ = call.cancelled.cancelled() => Err(Code::Cancelled),
+                result = async {
+                    record(&self.audit, &call, "udp.observe", Outcome::Success).await?;
+                    stream.send(serde_json::json!({"endpoint":endpoint}).to_string()).await
+                } => result,
+            };
+        }
         let reserve = async {
             let first = timeout(Duration::from_secs(10), stream.recv())
                 .await
@@ -174,6 +210,12 @@ impl Host for Remote {
             } => result,
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    session: String,
 }
 
 #[derive(Deserialize)]

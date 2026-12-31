@@ -49,12 +49,15 @@ fn fixture() -> Remote {
 }
 
 fn operation(name: &str, session: &str) -> Open {
-    let (codec, protection) = if name == SIGNAL {
+    let (codec, protection) = if matches!(name, SIGNAL | OBSERVE) {
         (Codec::Json, Protection::Transport)
     } else {
         (Codec::Bytes, Protection::EndToEnd)
     };
     let mut o = Open::new("remote", 1, name, Mode::Bidi, codec, protection, 5000);
+    if name == OBSERVE {
+        o.mode = Mode::Unary;
+    }
     o.context = Some(Map::from([
         ("issuer".into(), "https://example.test".into()),
         ("sub".into(), "user1".into()),
@@ -149,6 +152,46 @@ fn handshake_is_strict_and_server_events_cannot_be_forged() {
         assert!(signal_kind(msg.as_bytes()).is_err());
     }
     assert_eq!(signal_kind(br#"{"type":"ping"}"#).unwrap().kind, "ping");
+}
+
+#[tokio::test]
+async fn observation_is_opted_in_approved_one_shot_and_belongs_to_the_signalling_grant() {
+    let mut service = fixture();
+    let mut o = operation(OBSERVE, "another-quic-connection");
+    assert_eq!(service.admit(&o).err(), Some(Code::Unavailable));
+    o.context
+        .as_mut()
+        .unwrap()
+        .insert("udp_source".into(), "10.1.2.3:45001".into());
+    assert!(service.admit(&o).is_ok());
+    o.mode = Mode::Bidi;
+    assert!(service.admit(&o).is_err());
+    o.mode = Mode::Unary;
+    service.settings.stun_server = "10.1.2.1:3478".into();
+    assert_eq!(service.admit(&o).err(), Some(Code::Unavailable));
+    assert!(parse_object::<Observation>(br#"{"session":"s","endpoint":"10.0.0.1:8000"}"#).is_err());
+    let r = &service.pairing.registry;
+    let host = r.join(device("host"), join(Side::Host)).unwrap();
+    let mut other = device("viewer");
+    other.grant = "other".into();
+    let viewer = r.join(other, join(Side::Viewer)).unwrap();
+    let mut probe = device("probe");
+    assert!(r.observe(&probe, "host").is_err());
+    host.advertise();
+    viewer.advertise();
+    host.approve();
+    assert!(r.observe(&probe, "host").is_err());
+    viewer.approve();
+    assert!(r.observe(&probe, "viewer").is_err());
+    assert!(r.observe(&device("host"), "host").is_err());
+    probe.space.epoch += 1;
+    assert!(r.observe(&probe, "host").is_err());
+    probe.space.epoch -= 1;
+    let lease = r.observe(&probe, "host").unwrap();
+    assert_eq!(r.observe(&probe, "host").err(), Some(Code::Conflict));
+    drop(viewer);
+    assert!(lease.is_cancelled());
+    assert!(r.observe(&probe, "host").is_err());
 }
 
 #[tokio::test]
@@ -538,7 +581,7 @@ async fn manifest_and_server_agree() {
     _host.approve();
     viewer.approve();
     assert_eq!(manifest["manifest_version"].as_integer(), Some(3));
-    assert_eq!(manifest["min_reign"].as_str(), Some("0.5.0-pre.3"));
+    assert_eq!(manifest["min_reign"].as_str(), Some("0.5.1-pre.2"));
     assert_eq!(manifest["data_version"].as_integer(), Some(3));
     assert_eq!(manifest["database"]["engine"].as_str(), Some("postgresql"));
     assert_eq!(
@@ -569,15 +612,29 @@ async fn manifest_and_server_agree() {
     assert_eq!(manifest["database"]["schema_version"].as_integer(), Some(1));
     assert_eq!(manifest["audit"]["enabled"].as_bool(), Some(true));
     let operations = manifest["operations"].as_array().unwrap();
-    assert_eq!(operations.len(), 2);
+    assert_eq!(operations.len(), 3);
     for entry in operations {
-        let o = operation(entry["name"].as_str().unwrap(), "host");
+        let mut o = operation(entry["name"].as_str().unwrap(), "host");
+        if o.operation == OBSERVE {
+            o.context
+                .as_mut()
+                .unwrap()
+                .insert("udp_source".into(), "10.2.3.4:40000".into());
+        }
         let a = service.admit(&o).unwrap();
         assert_eq!(entry["codec"].as_str(), Some(o.codec.as_str()));
         assert_eq!(entry["mode"].as_str(), Some(o.mode.as_str()));
         assert_eq!(entry["protection"].as_str(), Some(o.protection.as_str()));
         assert_eq!(entry["scope"].as_str(), Some("remote:connect"));
         assert_eq!(entry["retry"].as_str(), Some("never"));
+        if o.operation == OBSERVE {
+            assert_eq!(entry["udp_source"].as_bool(), Some(true));
+            assert_eq!(entry["request_max"].as_integer(), Some(256));
+            assert_eq!(entry["response_max"].as_integer(), Some(128));
+            assert_eq!(entry["deadline_ms"].as_integer(), Some(a.budget_ms.into()));
+            continue;
+        }
+        assert!(entry.get("udp_source").is_none());
         for (field, n) in [
             ("message_max", a.limits.message_max),
             ("idle_ms", a.limits.idle.as_millis() as u32),

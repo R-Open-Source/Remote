@@ -1,15 +1,17 @@
 # Remote for macOS
 
+Apple Silicon Mac 上下载 [Remote-macOS-arm64.pkg](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.pkg)，用系统安装器将应用放入 `/Applications/Remote.app`。应用为本地签名，安装包未签名且未经公证，系统可能拦截。请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/SHA256SUMS)。另有[便携版](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.zip)。
+
 在登录页粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
 
-在 Apple Silicon Mac 上使用 Rust、Apple Command Line Tools和 Python 3，按[构建说明](../../docs/build.md)准备 SDK。在 Remote 根目录执行以下命令。
+在 Apple Silicon Mac 上使用 Rust、Apple Command Line Tools 和 Python 3，按[构建说明](../../docs/build.md)准备 SDK。在 Remote 根目录执行以下命令。
 
 ```sh
 ./apps/macos/build.sh --check-ui
 open dist/Remote.app
 ```
 
-最低系统为 macOS 13。加上 `--debug` 可切换到调试构建，如 `./apps/macos/build.sh --debug --check-ui`。默认生成本机临时签名包。替换前会检查现有应用身份、签名、版本和进程占用。切换安装位置或更新签名后，系统可能要求重新授权。
+最低系统为 macOS 13。加上 `--debug` 可切换到调试构建，如 `./apps/macos/build.sh --debug --check-ui`。默认生成本机临时签名的 `dist/Remote.app` 和同一应用的 PKG、ZIP，调试构建仅生成应用。替换前会检查现有应用身份、签名、版本和进程占用。切换安装位置或更新签名后，系统可能要求重新授权。
 
 `--check-ui` 需要可用的图形会话。它在临时包中检查 WKWebView 能否加载离线页面、向 Rust 报告就绪并接收首次未登录状态。测试完成后退出，不会申请屏幕录制、辅助功能或访问个人账号。已有安装包可直接用 `dist/Remote.app/Contents/MacOS/Remote --check-ui` 复查。
 

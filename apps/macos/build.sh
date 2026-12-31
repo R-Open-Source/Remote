@@ -21,3 +21,7 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 unset CARGO_BUILD_TARGET
 cargo build --locked -p remote-core --lib "${flags[@]}"
 python3 apps/macos/bundle.py "${CARGO_TARGET_DIR:-target}/$profile/libremote_core.a" "$@"
+if [[ "$profile" == release ]]; then
+    dest="${REMOTE_DIST:-dist}"
+    python3 -B scripts/apple-installers.py "$dest" --target macos --bundle "$dest/Remote.app" "$@"
+fi

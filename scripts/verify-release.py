@@ -12,6 +12,7 @@ import plistlib
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -21,6 +22,7 @@ APPLE_VERSION = VERSION.split("-", 1)[0]
 PLATFORMS = ("macos-arm64", "linux-amd64", "linux-arm64")
 UI = {n: (ROOT / "ui" / n).read_bytes() for n in ("index.html", "app.js", "styles.css", "icon.png")}
 ICONSET = "Remote-icons.zip"
+INSTALLERS = {"Remote-Windows-x64-Setup.exe", "Remote-macOS-arm64.pkg", "Remote-iOS-arm64-unsigned.ipa"}
 ICONS = (
     "assets/remote-icon.png", "ui/icon.png", "ui/icon.icns", "apps/windows/Remote.ico",
     "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
@@ -62,6 +64,18 @@ def check_apple(binary):
 def check_pe(binary):
     pos = struct.unpack_from("<I", binary, 60)[0]
     check(binary[:2] == b"MZ" and binary[pos:pos + 6] == b"PE\0\0d\x86", "Expected x64 PE")
+
+
+def check_installers(folder):
+    # The Inno bootstrap may be x86 even when the actual application is
+    # x64. CI compares every installed file with the portable x64 ZIP.
+    setup = (folder / "Remote-Windows-x64-Setup.exe").read_bytes()
+    check(len(setup) > 10 * 1024**2 and setup.startswith(b"MZ"), "Missing Windows installer")
+    offset = struct.unpack_from("<I", setup, 60)[0]
+    check(setup[offset:offset + 4] == b"PE\0\0" and b"Inno Setup" in setup, "Invalid Setup executable")
+    check((folder / "Remote-macOS-arm64.pkg").read_bytes().startswith(b"xar!"), "Invalid macOS Installer")
+    subprocess.run([sys.executable, "-B", ROOT / "scripts/apple-installers.py", folder, "--verify",
+                    "--target", "both" if sys.platform == "darwin" else "ios"], check=True)
 
 
 def inspect_files(archive):
@@ -203,7 +217,7 @@ def main():
         "Remote-iOS-arm64-unsigned.zip": "ios",
     }
     services = {f"remote-server-{VERSION}-{p}.reign": p for p in PLATFORMS}
-    names = set(apps) | set(services) | {
+    names = set(apps) | set(services) | INSTALLERS | {
         ICONSET, "publisher.pub", "LICENSE.txt", "ROUTE-EXCEPTION.txt", "BINARY-LICENSE.txt", "THIRD-PARTY-NOTICES.txt",
     }
     check_icons(folder / ICONSET, args.pack_icons)
@@ -214,6 +228,7 @@ def main():
         check((folder / (name + ".txt")).read_bytes() == (ROOT / name).read_bytes(), name)
     for name, kind in apps.items():
         check_app(folder / name, kind)
+    check_installers(folder)
     for name, platform in services.items():
         check_service(folder / name, platform, base64.urlsafe_b64decode(pub.strip() + b"="))
     lines = []

@@ -1,5 +1,7 @@
 # Remote Android
 
+[下载 Remote-Android-arm64.apk](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Android-arm64.apk) · [查看 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/SHA256SUMS)。此预发布包使用调试签名，覆盖安装需要与原应用相同的签名。
+
 支持 Android 11 及以上的 arm64-v8a 设备。主控端可连接到同一 Reign 账号已授权的设备，并在目标端允许时请求打开 Rift。被控端可以只共享画面，也可以逐次允许手势和文字操作。
 
 ## 扫码和登录

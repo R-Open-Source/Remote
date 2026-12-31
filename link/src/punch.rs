@@ -5,7 +5,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     io,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     time::Duration,
 };
 use tokio::{
@@ -128,6 +128,29 @@ impl Punch {
         }
     }
 
+    /// The SDK owns its QUIC socket. Keep its encrypted observation RPC on
+    /// loopback and carry its packets over the exact socket used for punching.
+    /// The control connection remains independent, including during fallback.
+    pub async fn via_gateway<F: Future<Output = Option<SocketAddr>>>(
+        gateway: SocketAddr,
+        query: impl FnOnce(SocketAddr) -> F,
+    ) -> Option<Self> {
+        let bind = if gateway.is_ipv4() {
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        } else {
+            IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+        };
+        let socket = UdpSocket::bind((bind, 0)).await.ok()?;
+        let local = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.ok()?;
+        let address = local.local_addr().ok()?;
+        let endpoint = tokio::select! {
+            _ = forward(&socket, local, None, Some(gateway)) => return None,
+            result = timeout(Duration::from_millis(2200), query(address)) => result.ok()??,
+        };
+        (endpoint.is_ipv4() == gateway.is_ipv4() && allowed(endpoint))
+            .then(|| Self::new(socket, endpoint))
+    }
+
     /// With no observer, an actual interface address can still be used to open
     /// two stateful firewalls, e.g. on a routed VPN or native IPv6 network.
     pub async fn gather(observer: &str, ipv6: bool) -> Option<Self> {
@@ -211,7 +234,7 @@ impl Punch {
                 _ = ready.cancelled() => {},
                 _ = timeout(PROBE_LIMIT, retransmit) => {},
             }
-            let _ = forward(self.socket, local, target).await;
+            let _ = forward(&self.socket, local, target, None).await;
         }));
         Ok(Some(Punched {
             local: local_addr,
@@ -242,9 +265,10 @@ async fn probe(socket: &UdpSocket, sent: &[u8; 20], expected: &[u8; 20]) -> io::
 }
 
 async fn forward(
-    external: UdpSocket,
+    external: &UdpSocket,
     local: UdpSocket,
     mut to: Option<SocketAddr>,
+    gateway: Option<SocketAddr>,
 ) -> io::Result<()> {
     let mut incoming = vec![0; 65536];
     let mut outgoing = vec![0; 65536];
@@ -255,10 +279,16 @@ async fn forward(
                 if to.is_none() && from.ip().is_loopback() && n>=1200 && outgoing[0]&0xc0==0xc0 {
                     to=Some(from);
                 }
-                if to==Some(from) && n>0 {external.send(&outgoing[..n]).await?;}
+                if to==Some(from) && n>0 {
+                    match gateway {
+                        Some(addr) => external.send_to(&outgoing[..n], addr).await?,
+                        None => external.send(&outgoing[..n]).await?,
+                    };
+                }
             }
-            read=external.recv(&mut incoming)=>{
-                let n=read?;
+            read=external.recv_from(&mut incoming)=>{
+                let (n,from)=read?;
+                if gateway.is_some_and(|addr| addr != from) {continue;}
                 if n==20 && incoming[..2]==[0,0x11] && incoming[4..8]==MAGIC.to_be_bytes() {continue;}
                 if n>0 && let Some(target)=to {local.send_to(&incoming[..n],target).await?;}
             }
