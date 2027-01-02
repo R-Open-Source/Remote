@@ -2,7 +2,7 @@
 
 [构建签名包并安装到 Reign](PACKAGING.md) · [服务清单](service.toml) · [客户端清单](clients.toml)
 
-本仓库的 `server/` 遵循 [Reign v0.5.4-pre.1 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.4-pre.1/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
+本仓库的 `server/` 遵循 [Reign v0.5.5-pre.1 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.5-pre.1/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
 
 ## 数据与配置
 
@@ -84,7 +84,7 @@ Remote Server 要求同一签发方、账号、个人空间、客户端、授权
 
 ## 与 Rift 的本机登录
 
-桌面端的 `quick.*` 调用属于 Reign 的 `core / 1`，由客户端在已认证的连接上发出。Remote Server 无权为 Rift 签发登录凭据，也不保存快捷登录记录。当前 Reign 未开放这些操作时，Remote 保留正常的登录和设备列表。[桌面端接入说明](../BRIDGE.md#本机快捷登录)
+桌面端的 `quick.*` 调用属于 Reign 的 `core / 1`，由客户端在已认证的连接上发出。Remote Server 无权为 Rift 签发登录凭据，也不保存快捷登录记录。从 Reign 0.5.5-pre.1 起可开启本机审批。两项服务都需启用，管理员可以通过 `quick_login_sources` 和 `quick_login_targets` 分别限制来源与目标。旧宿主保留正常登录和设备列表。[桌面端接入说明](../BRIDGE.md#本机快捷登录)
 
 ## 拒绝行为与验证
 

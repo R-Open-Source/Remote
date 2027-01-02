@@ -4,7 +4,7 @@ Remote 使用 Rust 2024 edition。0.4.0-pre.1 使用 Rust 1.100.1 验证。需�
 
 ## 依赖
 
-构建客户端和服务程序只需克隆本仓库。Cargo 从公开的 [Reign v0.5.4-pre.1 标签](https://github.com/R-Open-Source/Reign/tree/v0.5.4-pre.1) 取得 `reign-client` 和 `reign-service`。两者共用随该提交提供的 [Route SDK 绑定](https://github.com/R-Open-Source/Reign/tree/v0.5.4-pre.1/vendor/route-sdk)，不需要访问私有实现。
+构建客户端和服务程序只需克隆本仓库。Cargo 从公开的 [Reign v0.5.5-pre.1 标签](https://github.com/R-Open-Source/Reign/tree/v0.5.5-pre.1) 取得 `reign-client` 和 `reign-service`。两者共用随该提交提供的 [Route SDK 绑定](https://github.com/R-Open-Source/Reign/tree/v0.5.5-pre.1/vendor/route-sdk)，不需要访问私有实现。
 
 运行库来自 [Route SDK v1.0.0-pre.3](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.3)。首次构建会验证 Ed25519 签名的清单，再检查所需平台的压缩包及静态库大小和 SHA-256。离线构建时，将官方发布的 `route-<target>.gz` 原样保存在 `ROUTE_SDK_DIR` 指向的目录，同时准备好 Cargo 依赖缓存。不要将服务器凭据或私有入口配置放入构建目录。
 

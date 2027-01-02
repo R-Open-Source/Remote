@@ -31,8 +31,8 @@ iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸
 
 ## 在 Reign 后台安装或更新
 
-1. 部署 [Reign v0.5.4-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.4-pre.1)，配置 PostgreSQL 17 或 18。新实例可以使用[配套部署](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/deployment.md#首次部署)，再按[首次启动](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/deployment.md#首次启动)完成管理员设置。本版服务包最低要求 Reign 0.5.1-pre.2。Remote 使用 0.5.4-pre.1 的 `reign-client` 和 `reign-service`，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
-2. Reign 0.5.4-pre.1 在服务中心支持 [GitHub 自动发现](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/services.md#github-自动发现)，可直接选择 Remote。使用旧宿主或离线导入时，核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-macos-arm64.reign)。
+1. 部署 [Reign v0.5.5-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.5-pre.1)，配置 PostgreSQL 17 或 18。新实例可以使用[配套部署](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/deployment.md#首次部署)，再按[首次启动](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/deployment.md#首次启动)完成管理员设置。本版服务包最低要求 Reign 0.5.1-pre.2。Remote 使用 0.5.5-pre.1 的 `reign-client` 和 `reign-service`，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
+2. Reign 0.5.5-pre.1 在服务中心支持 [GitHub 自动发现](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/services.md#github-自动发现)，可直接选择 Remote。使用旧宿主或离线导入时，核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-macos-arm64.reign)。
 3. 核对 Remote、版本、发布者和权限。`udp.observe` 仅在需要打洞时读取这次 QUIC 请求的来源 IP 和 UDP 端口。确认后批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
 
 升级、重启或恢复会结束当前共享，请在空闲时操作。本次会迁移设备数据表，请先备份。从 0.3.0-pre.1、pre.2 或 pre.3 原地更新会保留个人空间和配置。新增的 `devices.attach` 操作会使 Reign 撤销旧授权，请在两端重新登录。旧卷迁移和恢复也会使旧授权失效。配置、日志、审计、备份和恢复见[服务管理](server/README.md)。
@@ -87,7 +87,7 @@ docker compose exec -T reign /reign route-invite --offline --device-public "$DEV
 
 ### 使用永久 ID 和在线目录
 
-1. 在 Remote 选择「设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
+1. 在 Remote 选择「设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
 
    ```sh
    docker compose exec -T reign /reign route-invite --device-public "$DEVICE_PUBLIC" --days 30 > device.route-pairing.json
@@ -96,7 +96,7 @@ docker compose exec -T reign /reign route-invite --offline --device-public "$DEV
 2. 粘贴配置文件全文，另行核对管理员提供的 `Pairing SHA-256` 配对指纹。直连时的根证书指纹不能用于配对。验证通过后仍需登录账号。之后可以使用已绑定的 `route://id/…`。
 3. 在线目录会在新连接时更新加密入口。目录不可用、设备登记被撤销、版本回退、同版本内容冲突或无法保存版本时，连接会停止。离线配置到期或地址变更时需要重新签发并导入。同一设备密钥只绑定一个入口。换信任根或换 ID 前请先核实管理员信息，再从地址框的下拉菜单选择「清除本机配对」并重新申请配置。
 
-Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.4-pre.1/docs/native-login.md)。
+Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/native-login.md)。
 
 密码与账号令牌不会写入本机配对记录。应用重启后需要重新登录。在同一进程内可以连续发起多次远控，切换到 Relay 或打开 Rift 都不会重复发起登录。若退出时网络不可用，Remote 会提示远端撤销未确认，请在 Reign 检查授权。
 
@@ -116,15 +116,15 @@ Remote 将已验证的服务器信息、配对密钥和目录版本保存在本�
 
 ## 本机 Rift 快捷登录
 
-**这是可选的桌面功能，默认关闭。Reign 0.5.4-pre.1 还没有开放快捷登录接口。** 使用该版本时请在 Rift 内登录。Remote 的设备列表、远控和打开终端不依赖这项扩展。
+在同一台 Windows 或 Mac 上，已登录的 Remote 可以为 [Rift Online](https://github.com/R-Open-Source/Rift/releases/tag/v0.5.3-pre.1) 确认登录。默认关闭。需要 [Reign 0.5.5-pre.1 的快捷登录功能](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/quick-login.md)。请先在服务中心确认两项服务已运行，并让两个应用分别验证同一台服务器。Remote 只提供根指纹供匹配，不向其他应用提供服务器地址。
 
-Windows 和 macOS 版按 [Rift 的 v1 约定](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/docs/reign-quick-login.md)提供登录确认。支持该约定的 Reign 启用来源和目标应用后，可以按下面的步骤使用。
+1. 登录 Remote 时勾选「允许本机 Rift 请求快捷登录」。已登录时，点设备列表下方的账号，勾选「允许本机 Rift 请求登录」。如果该授权尚未允许审批，用当前 Reign 密码确认。也可以在 Reign「我的账号」为这条授权开启审批。
+2. 在同一系统用户下打开 Rift 的「账号与同步」，选中 Remote 提供的账号，核对服务器后点「发送登录请求」。若提示尚未信任此服务器，请先在 Rift 单独核验入口。
+3. 在 Remote 核对账号、目标、全部权限和[两端显示的六位数字](docs/screenshots/rift-login.png)。无需输入数字。非本人发起或信息不符时请选择「拒绝」。仅登录不会开启连接库同步。同步需要另行勾选并配对设备。
 
-1. 在本机 Rift Online 中先验证同一台 Reign。Remote 只提供根指纹供匹配，不向其他应用提供服务器地址。
-2. 登录 Remote，点「我的设备」下方的账号，开启「允许本机 Rift 请求登录」。仅本次登录有效。到 Rift「账号与同步」选择账号并发起请求。
-3. 在 Remote 核对请求来源、账号、全部权限和[两边显示的六位数字](docs/screenshots/rift-login.png)。数字只需比对，无需输入。非本人发起或信息不符时请选择「拒绝」。Rift 的登录和连接库同步需要分别授权。
+Remote 在远控期间暂停审批，回到设备列表后恢复。停留在设备列表时锁屏会停止发布，解锁后可点击账号重新开启。关闭开关会移除本机提示并请求 Reign 撤销本次审批权限。已授予 Rift 的独立会话需在 Rift 或 Reign 中撤销。[接入细节](BRIDGE.md#本机快捷登录)
 
-Remote 在开始远控前暂停快捷登录，空闲后恢复。关闭开关、退出登录或正常退出程序时会清理本机记录并尝试向 Reign 撤回。已授予 Rift 的独立会话需在 Rift 或 Reign 中撤销。详见[本机记录与审批](BRIDGE.md#本机快捷登录)。
+旧版 Reign 或管理员禁用审批时不会出现开关，可继续在各应用内登录。设备列表、屏幕共享和远控中的 Rift 终端入口不依赖快捷登录。
 
 ## 连接如何选择
 

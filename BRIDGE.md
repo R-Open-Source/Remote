@@ -19,14 +19,14 @@
 | `confirmLink` | 仅在 `review` 状态，用户核对来源、目标和指纹后传当前 `attempt`。验证失败即停止 |
 | `login` | 传 `issuer`（直连 Route URI 或已配对的永久 ID），或同时传 `offer`（最多 16 KiB 的配对 JSON 字符串）和 `pin`（管理员另行提供的配对指纹） |
 | `trust` | 仅在 `trust` 状态，传当前 `attempt` 和管理员提供的根证书指纹 `pin`。禁止自动填入探测结果 |
-| `authenticate` | 仅在 `credentials` 状态，确认权限后传当前 `attempt`、`username`、`password`，立即清空密码框。一次请求只消费一次 |
+| `authenticate` | 仅在 `credentials` 状态，确认权限后传当前 `attempt`、`username`、`password`，立即清空密码框。仅当桌面授权页收到 `acceptsQuick=true` 且用户主动勾选时才传 `allowQuick=true`。一次请求只消费一次 |
 | `stop`、`logout` | 取消登录或终止当前会话。后者还会请求远程撤销并清除本机账号令牌 |
 | `forget` | 仅未登录时，显式二次确认 `confirm = true` 后清除服务器信任记录和设备配对密钥 |
 | `refreshDevices` | 已登录时重新连接设备列表。旧服务缺少 `devices.attach` 时显示升级提示 |
 | `renameDevice` | 仅能改本机名称，传 `name`，1 至 48 个字符。不会产生新的设备标识 |
 | `connectDevice` | 传在线目标的 `id` 和布尔值 `viewOnly`。核心只接受当前设备列表中可用的目标，iOS 目标始终只读 |
 | `acceptCall` | 仅 iOS 在收到观看请求后使用。根据系统能力交给原生采集或广播扩展。设备名不代表已授权 |
-| `quickLogin` | 仅桌面。传布尔值 `enabled`，仅本次登录有效，默认关闭 |
+| `quickLogin` | 仅桌面。传布尔值 `enabled`，默认关闭。当前授权尚未允许审批时，收到 `password` 状态再向用户请求当前密码，提交 `enabled=true` 和 `password` 后立即清空输入框 |
 | `quickDecide` | 仅桌面。传本次弹窗的 `nonce` 和布尔值 `approve`。关闭审批弹窗视为拒绝 |
 | `approve` | 仅在 `verify` 阶段，双方核对会话指纹。主机可传布尔值 `control`、`rift`，默认为只读。iOS 被控时始终只读 |
 | `input`、`rift` | 仅在已授权的会话中传入 `event` 或请求目标桌面打开 Rift。只有原生端能报告 `captureError` |
@@ -48,10 +48,12 @@ event 是 {kind:"pointer",action:"move"|"down"|"up",x:0..1,y:0..1,button:0|2} �
 
 ## 本机快捷登录
 
-按 [Rift 快捷登录 v1](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/docs/reign-quick-login.md) 实现来源端。Remote 的屏幕共享和 Rift 的账号授权各自独立。桌面用户在账号栏主动打开开关后，核心复用 `reign-access` 的已验证 Route 连接，向 `core / 1` 调用 `quick.publish`、`quick.pending`、`quick.decide` 和 `quick.withdraw`。当前 SDK 未封装这些扩展，适配层见 [quick.rs](core/src/quick.rs)。Reign 0.5.4-pre.1 未提供对应服务端接口，实际启用会返回关闭状态和提示，不影响 Remote 登录。
+Remote 是 [Rift 快捷登录 v1](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/docs/reign-quick-login.md) 的桌面来源应用。[代码](core/src/quick.rs)使用 [Reign 0.5.5-pre.1 的公共 SDK](https://github.com/R-Open-Source/Reign/blob/v0.5.5-pre.1/docs/quick-login.md)。审批与屏幕共享分别授权。仅在 `remote-desktop` 收到 `accepts_quick` 后展示默认关闭的选项。
 
+- 登录时显式选择才调用 `approve_with_quick_login`。登录后打开开关则先查询 `quick_publisher`，已有审批许可时直接发布，否则通过 `Publisher::enable` 由 Reign 核对当前密码。用户取消勾选时调用 `disable`。普通登录走原有 `approve`。
+- 核心用单独的已认证 Route 通道发布，按当前授权运行一个 `Publisher`，经 `publish_local` 写入 `Disclosure::FingerprintOnly` 提示。每两秒读一次 `pending`，每 60 秒 `renew`。账号续期后传入只含访问权限的令牌调用 `reauthenticate`，刷新令牌始终由主登录流程持有。
 - 只发布 `remote-desktop.json`。Windows 位置为 `%LOCALAPPDATA%\ROpenSource\Reign\quick-login\v1`，macOS 位置为 `~/Library/Application Support/ROpenSource/Reign/quick-login/v1`。文件按系统用户隔离，同目录原子替换，退出一个账号时保留其他有效账号。最后一条移除时删除文件。
-- 每条记录只含 Reign 签发的短期 `offer_id`、已核实的 `username`、`expires_at` 和 `trusted_root`。不写入地址、原始链接、配对密文、密码或令牌。Rift 需有同一根指纹下独立核验的入口。每条记录有效期最多 300 秒，最迟 60 秒续期。只在来源端可接受审批时发布。
-- `idle.quickLogin.mode` 为 `off`、`starting` 或 `on`。待确认的 `request` 仅含 `name`、`username`、`digits`、`expires`、`permissions` 和本机 UI 的 `nonce`。界面完整展示权限和六位数字，默认焦点为拒绝。核对数字保留前导零，禁止记录或用作口令。
+- 每条记录只含 Reign 签发的短期 `offer_id`、已核实的 `username`、`expires_at` 和 `trusted_root`。不写入地址、原始链接、配对密文、密码或令牌。Rift 需有同一根指纹下独立核验的入口。Reign 签发的记录有效期为 180 秒。只在来源端可接受审批时发布。
+- `idle.quickLogin.mode` 为 `off`、`starting`、`password` 或 `on`。`count` 是待确认数量。待确认的 `request` 仅含 `name`、`clientId`、`username`、`digits`、`expires`、`permissions` 和本机 UI 的 `nonce`。界面完整展示权限和六位数字，默认焦点为拒绝。核对数字保留前导零，禁止记录或用作口令。
 - 只接受已登录账号向 `rift-desktop` 的授权请求。请求必须精确匹配基本登录权限或额外包含完整连接库同步权限，最长 120 秒。决定前重新核对原请求，过期、被替换、权限变更或重复的决定不能生效。禁止自动批准。Remote 从不为 Rift 兑换授权码。
 - 远控期间暂停审批和本机提示。退出、关闭开关、连接失效时清理记录，网络可用时向 Reign 撤回。异常退出后接收端按过期时间忽略残留提示。

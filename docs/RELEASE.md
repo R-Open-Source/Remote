@@ -29,11 +29,17 @@ Windows 安装器会原地更新已有 Remote，新装优先复用 Rime 或 Rift
 
 [Linux amd64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-amd64.reign) · [Linux arm64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-linux-arm64.reign) · [原生 macOS arm64](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/remote-server-0.4.0-pre.1-macos-arm64.reign) · [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/publisher.pub)
 
-本版使用 [Reign 0.5.4-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.4-pre.1) 的 SDK。管理员在服务中心选择 Remote，核对发布者、版本和 `devices.attach` 等权限后安装或更新。使用 Docker 时按容器的 Linux 架构选择。发布者公钥沿用 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。旧版 Reign 0.4 需先做[离线迁移](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/server/PACKAGING.md#从旧版升级)。
+本版使用 [Reign 0.5.5-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.5-pre.1) 的 SDK。管理员在服务中心选择 Remote，核对发布者、版本和 `devices.attach` 等权限后安装或更新。使用 Docker 时按容器的 Linux 架构选择。发布者公钥沿用 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。旧版 Reign 0.4 需先做[离线迁移](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/server/PACKAGING.md#从旧版升级)。
 
-## Rift 快捷登录的支持范围
+## 用 Remote 确认 Rift 登录
 
-Windows 和 macOS 已接入 [Rift 约定的来源端](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/docs/reign-quick-login.md)，默认关闭。允许后只共享本机账号提示和已核验的根指纹。**Reign 0.5.4-pre.1 尚未提供快捷登录接口，请继续在 Rift 内登录。** 这不影响远控和经授权打开 Rift 终端。
+Windows 和 macOS 版可为同一台电脑上的 Rift Online 确认登录。需要 [Reign 0.5.5-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.5-pre.1) 和 [Rift Online 0.5.3-pre.1](https://github.com/R-Open-Source/Rift/releases/tag/v0.5.3-pre.1) 或支持[同一协议](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/docs/reign-quick-login.md)的后续版本。请先在服务中心启用 Remote 和 Rift。旧宿主可继续手动登录。
+
+1. 登录 Remote 时勾选「允许本机 Rift 请求快捷登录」，或点击已登录的账号并按提示开启。默认关闭。
+2. 在同一系统用户下，让 Rift 独立核验同一台服务器。在「连接中心 → 账号与同步」选中账号，点「发送登录请求」。本机记录隐藏服务器地址，不含密码或令牌。
+3. 在 Remote 核对账号、应用、权限与[六位数字](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/docs/screenshots/rift-login.png)，再明确允许或拒绝。数字只用于比对。Rift 使用独立授权，登录不会自动开启同步或配对设备。
+
+远控期间暂停登录审批。终端快捷入口仍需对方逐次授权。
 
 [安装与使用](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/README.md) · [服务管理](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/server/README.md) · [连接协议](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/link/README.md) · [验证方法](https://github.com/R-Open-Source/Remote/blob/v0.4.0-pre.1/tests/README.md)
 
