@@ -1451,8 +1451,8 @@ dependencies = [
 
 [[package]]
 name = "reign-client"
-version = "0.5.3-pre.1"
-source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.3-pre.1#dff2df272451aa037cda60dbbb1f134ad68d3560"
+version = "0.5.4-pre.1"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.4-pre.1#193898659b37c237462c8419f7c2b5a4f4e5b4ca"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1471,8 +1471,8 @@ dependencies = [
 
 [[package]]
 name = "reign-link"
-version = "0.5.3-pre.1"
-source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.3-pre.1#dff2df272451aa037cda60dbbb1f134ad68d3560"
+version = "0.5.4-pre.1"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.4-pre.1#193898659b37c237462c8419f7c2b5a4f4e5b4ca"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1483,8 +1483,8 @@ dependencies = [
 
 [[package]]
 name = "reign-service"
-version = "0.5.3-pre.1"
-source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.3-pre.1#dff2df272451aa037cda60dbbb1f134ad68d3560"
+version = "0.5.4-pre.1"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.4-pre.1#193898659b37c237462c8419f7c2b5a4f4e5b4ca"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1504,18 +1504,22 @@ version = "0.4.0-pre.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "directories",
  "image",
  "rand 0.9.5",
+ "rcgen",
  "reign-client",
  "remote-link",
  "remote-platform",
  "remote-rift",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
  "tokio-util",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -1595,7 +1599,7 @@ dependencies = [
 [[package]]
 name = "route-sdk"
 version = "1.0.0-pre.3"
-source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.3-pre.1#dff2df272451aa037cda60dbbb1f134ad68d3560"
+source = "git+https://github.com/R-Open-Source/Reign.git?tag=v0.5.4-pre.1#193898659b37c237462c8419f7c2b5a4f4e5b4ca"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

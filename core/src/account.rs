@@ -18,7 +18,7 @@ fn client_id(platform: &str) -> &'static str {
     }
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -250,6 +250,10 @@ pub(super) struct Account {
 }
 
 impl Account {
+    pub fn trusted_root(&self) -> &str {
+        self.client.server().fingerprint()
+    }
+
     pub fn address(&self) -> &str {
         self.client.server().address()
     }

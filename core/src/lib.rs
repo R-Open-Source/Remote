@@ -4,6 +4,7 @@ mod account;
 mod bridge;
 mod devices;
 mod media;
+mod quick;
 mod session;
 mod trust;
 
@@ -191,6 +192,7 @@ impl Client {
             account: None,
             pending: None,
             directory: Directory::default(),
+            quick: quick::Source::default(),
             store,
         };
         tokio::spawn(driver.run(rx, stops));
@@ -201,6 +203,7 @@ impl Client {
         let ty = cmd["type"].as_str().unwrap_or_default();
         let dispatch = self.dispatch.lock().unwrap();
         match ty {
+            "shutdown" => self.closed.cancel(),
             "ready" => {
                 let mut out = self.ui.0.lock().unwrap();
                 let state = out.snapshot.clone();
@@ -238,7 +241,7 @@ impl Client {
             }
             "login" | "link" | "confirmLink" | "trust" | "authenticate" | "deviceKey"
             | "forget" | "acceptCall" | "connectDevice" | "refreshDevices" | "renameDevice"
-            | "machine"
+            | "machine" | "quickLogin" | "quickDecide"
                 if dispatch.active.is_none() =>
             {
                 let _ = dispatch.idle.try_send(Action::Command(cmd));
@@ -316,6 +319,7 @@ struct Driver {
     account: Option<Account>,
     pending: Option<Pending>,
     directory: Directory,
+    quick: quick::Source,
     store: Store,
 }
 
@@ -354,6 +358,7 @@ impl Driver {
         }
         if self.account.as_ref().is_some_and(Account::listed) {
             self.directory.render(&mut state);
+            self.quick.render(&mut state);
         }
         self.ui.0.lock().unwrap().exporting = self
             .account
@@ -378,6 +383,10 @@ impl Driver {
         self.idle("");
         let mut search = None;
         loop {
+            if let (Some(account), Some(conn)) = (&self.account, self.directory.connection()) {
+                self.quick
+                    .resume(conn, &account.user, account.trusted_root(), &self.store);
+            }
             let deadline = self.pending.as_ref().map(|p| p.deadline);
             let action = tokio::select! {
                 biased;
@@ -386,6 +395,7 @@ impl Driver {
                     search = None;
                     let message = stops.borrow_and_update().clone();
                     self.cancel_login().await;
+                    self.quick.disable().await;
                     if self.directory.incoming.is_some(){self.directory.reset();}
                     self.idle(&message); continue;
                 }
@@ -394,8 +404,13 @@ impl Driver {
                     self.idle("登录已超时，请重新连接"); continue;
                 }
                 action = rx.recv() => match action { Some(a) => a, None => break },
+                _ = self.quick.changed() => {
+                    self.idle("");
+                    continue;
+                }
                 change = self.directory.poll(self.account.as_mut(), &self.store, self.platform), if self.account.is_some() => {
                     if change.is_err() {
+                        self.quick.disable().await;
                         self.directory.unavailable();
                         if self.account.as_ref().is_some_and(Account::invalidated) {
                             self.account=None;
@@ -452,12 +467,16 @@ impl Driver {
                 }
             };
             if self.account.as_ref().is_some_and(Account::invalidated) {
+                self.quick.disable().await;
                 self.account = None;
                 self.directory.reset();
             }
             self.dispatch.lock().unwrap().active = None;
             self.idle(&message);
         }
+        self.quick.disable().await;
+        self.directory.reset();
+        let _ = self.ui.event(json!({"type":"shutdownComplete"}));
     }
 
     async fn execute(&mut self, action: Action, actions: mpsc::Receiver<Value>) -> Result<()> {
@@ -474,15 +493,40 @@ impl Driver {
             Action::Command(cmd) => cmd,
         };
         match cmd["type"].as_str() {
+            Some("quickLogin") if matches!(self.platform, "macOS" | "Windows") => {
+                ensure!(cmd["enabled"].is_boolean(), "请确认是否允许 Rift 请求登录");
+                if cmd["enabled"] == true {
+                    ensure!(
+                        self.account.as_ref().is_some_and(Account::primary)
+                            && self.directory.connection().is_some()
+                            && self.directory.incoming.is_none(),
+                        "请等待设备列表连接完成"
+                    );
+                    self.quick.enable()?;
+                } else {
+                    self.quick.disable().await;
+                }
+                Ok(())
+            }
+            Some("quickDecide")
+                if matches!(self.platform, "macOS" | "Windows")
+                    && self.account.is_some()
+                    && self.directory.incoming.is_none() =>
+            {
+                self.quick.decide(&cmd)
+            }
             Some("refreshDevices")
                 if self.account.is_some() && self.directory.incoming.is_none() =>
             {
+                self.quick.pause().await;
                 self.directory.reset();
                 Ok(())
             }
-            Some("renameDevice") if self.account.is_some() => self
-                .directory
-                .rename(&self.store, cmd["name"].as_str().unwrap_or_default()),
+            Some("renameDevice") if self.account.is_some() => {
+                self.quick.pause().await;
+                self.directory
+                    .rename(&self.store, cmd["name"].as_str().unwrap_or_default())
+            }
             Some("deviceKey") if self.account.is_none() && self.pending.is_none() => self
                 .store
                 .device_key()
@@ -518,6 +562,7 @@ impl Driver {
             }
             Some("logout") => {
                 self.cancel_login().await;
+                self.quick.disable().await;
                 self.directory.reset();
                 self.ui.0.lock().unwrap().exporting = None;
                 if let Some(a) = self.account.take() {
@@ -528,6 +573,8 @@ impl Driver {
                 Ok(())
             }
             Some(kind @ ("acceptCall" | "connectDevice" | "answer")) if self.pending.is_none() => {
+                // A remote operator must never approve a login on this device.
+                self.quick.pause().await;
                 let mut state = self.snapshot();
                 let account = self.account.as_mut().context("请先登录 Reign")?;
                 let target = match kind {

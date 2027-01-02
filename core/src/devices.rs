@@ -105,6 +105,10 @@ fn clean(name: &str) -> String {
 }
 
 impl Directory {
+    pub fn connection(&self) -> Option<&Connection> {
+        self.live.as_ref().map(|online| &online.conn)
+    }
+
     pub fn render(&self, state: &mut Value) {
         state["directory"] = (if self.legacy {
             "legacy"

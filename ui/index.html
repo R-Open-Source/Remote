@@ -244,8 +244,10 @@
       <div id="deviceList" role="group" aria-label="我的设备"></div>
       <p id="directoryHint" role="status" hidden></p>
       <footer id="account">
-        <span id="avatar" aria-hidden="true"></span>
-        <strong id="accountName" dir="auto"></strong>
+        <button id="accountProfile" type="button" disabled>
+          <span id="avatar" aria-hidden="true"></span>
+          <strong id="accountName" dir="auto"></strong>
+        </button>
         <button class="quiet" id="logout" aria-label="退出登录" title="退出登录"><svg class="ic" aria-hidden="true"><use href="#exit"/></svg></button>
       </footer>
     </aside>
@@ -334,6 +336,26 @@
       </div>
     </section>
   </main>
+  <dialog id="accountOptions" class="sheet" aria-labelledby="accountTitle">
+    <div class="lan-head">
+      <h2 id="accountTitle">本机快捷登录</h2>
+      <button class="quiet" data-dismiss aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <p>仅本次登录有效。Rift 需先验证同一台服务器，每次登录都要由你确认。</p>
+    <label id="quickOption"><input type="checkbox" id="quickToggle">允许本机 Rift 请求登录</label>
+    <p role="status" id="quickStatus" hidden></p>
+  </dialog>
+  <dialog id="quickRequest" class="sheet" aria-labelledby="quickTitle">
+    <h2 id="quickTitle">确认快捷登录</h2>
+    <p><strong id="quickApp" dir="auto"></strong> 请求登录账号 <strong id="quickUser" dir="auto"></strong></p>
+    <output id="quickDigits" class="digits"></output>
+    <p>请核对 Rift 中的数字和以下权限。若非本人操作，请拒绝。</p>
+    <ul id="quickPermissions"></ul>
+    <div class="buttons">
+      <button id="quickDeny" autofocus>拒绝</button>
+      <button id="quickApprove" class="primary">数字一致，允许登录</button>
+    </div>
+  </dialog>
   <dialog id="rename" class="sheet" aria-labelledby="renameTitle">
     <div class="lan-head">
       <h2 id="renameTitle">修改本机名称</h2>

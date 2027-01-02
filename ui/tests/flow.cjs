@@ -219,6 +219,7 @@ async function run(browser, platform, width, height) {
   assert.deepEqual(await events(), [{type:"forget",confirm:true}]);
   const roster = {
     user:"Ran", issuer:"route://reign.home:8788", deviceName:mobile ? "我的手机" : "书房的电脑",
+    quickLogin: mobile ? undefined : {mode:"off"},
     directory:"ready", devices: [
       {name:"客厅的 MacBook Pro", platform:"macOS", id:"mac", status:"online"},
       {name:"阳台工作站", platform:"Windows", id:"win", status:"online"},
@@ -236,6 +237,50 @@ async function run(browser, platform, width, height) {
   assert.equal(await page.locator("#deviceList .device").count(), 5);
   assert.equal(await page.textContent("#selectedName"), "客厅的 MacBook Pro");
   assert.deepEqual(await events(), []);
+  assert.equal(await page.isDisabled("#accountProfile"), mobile);
+  assert.equal(await page.locator(".endpoint").allTextContents().then(a => a.join("")), "");
+  if (!mobile) {
+    await click("#accountProfile");
+    assert(!await page.isChecked("#quickToggle"));
+    assert(!/reign\.home|route:\/\//.test(await page.textContent("#accountOptions")));
+    await click("#quickOption");
+    assert.deepEqual(await events(), [{type:"quickLogin",enabled:true}]);
+    const showConfig = quickLogin => state("idle", {...roster,quickLogin});
+    await showConfig({mode:"off",message:"当前 Reign 未开放快捷登录，请在 Rift 中登录。"});
+    assert(await page.isVisible("#quickStatus"));
+    assert(!await page.isChecked("#quickToggle"));
+    await click("#quickOption");
+    assert.deepEqual(await events(), [{type:"quickLogin",enabled:true}]);
+    await showConfig({mode:"on"});
+    assert(await page.isChecked("#quickToggle"));
+    await click("#accountOptions [data-dismiss]");
+    const ask = (nonce, expires = Math.floor(Date.now()/1000)+90) => showConfig({
+      mode:"on",request:{username:"Ran",name:"Rift",digits:"061239",expires,nonce,
+        permissions:[["profile","读取账号资料"],["offline_access","保持登录"],["rift:connect","连接设备"],
+          ["rift:sync","同步连接库"],["rift:manage","管理连接库"]].map(([id,label]) => ({id,label}))}
+    });
+    await ask("expired", 1);
+    assert(!await page.isVisible("#quickRequest"));
+    await ask("first");
+    assert.equal(await page.textContent("#quickDigits"),"061 239");
+    assert.equal(await page.locator("#quickPermissions li").count(),5);
+    assert(await page.locator("#quickDeny").evaluate(el => el === document.activeElement));
+    assert.deepEqual(await events(), []);
+    if (previews) await page.screenshot({path:resolve(previewDir,platform+"-quick-"+width+".png")});
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await events(),[{type:"quickDecide",nonce:"first",approve:false}]);
+    await ask("first");
+    assert(!await page.isVisible("#quickRequest"));
+    await ask("second");
+    await click("#quickApprove");
+    assert.deepEqual(await events(),[{type:"quickDecide",nonce:"second",approve:true}]);
+    await ask("third");
+    await state("waiting",{role:"viewer"});
+    assert(!await page.isVisible("#quickRequest"));
+    assert.equal(await page.textContent("#quickDigits"),"");
+    assert.deepEqual(await events(),[]);
+    await state("idle",roster);
+  }
   const checkHeight = async () => {
     const dims = await page.evaluate(() => ["html", "#devicePane", "#idle"].map(s => {
       const e = document.querySelector(s);

@@ -199,10 +199,10 @@ internal sealed class RemoteWindow : Form
         closing = true;
         startup.Stop();
         pump.Stop();
-        Stop();
-        // Give the native worker a chance to release held keys before process teardown.
-        if (running && (sharing.Visible || viewer))
+        // Close the local offer and release held keys before process teardown.
+        if (running && !smoke)
         {
+            Core.Command("""{"type":"shutdown"}""");
             var clock = Stopwatch.StartNew();
             while (clock.ElapsedMilliseconds < 1000)
             {
@@ -210,7 +210,7 @@ internal sealed class RemoteWindow : Form
                 try
                 {
                     using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.Field("phase") is "idle" or "offline") break;
+                    if (doc.RootElement.Field("type") == "shutdownComplete") break;
                 }
                 catch (JsonException) { break; }
             }

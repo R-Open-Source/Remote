@@ -41,6 +41,7 @@ jobs:
           rustup override set 1.100.1
           dotnet --list-sdks
           ./apps/windows/build.ps1
+          cargo test --locked -p remote-core --lib quick::
       - name: Verify the existing Preview ZIP and build the installer
         if: inputs.platform == 'windows-installer'
         shell: pwsh

@@ -307,6 +307,9 @@
   const list = el("deviceList");
   const rename = el("rename");
   const incoming = el("incoming");
+  const accountOptions = el("accountOptions"), request = el("quickRequest");
+  const profile = el("accountProfile"), quick = el("quickToggle");
+  let quickTimer, shownRequest = "", submitted = "";
   const narrow = matchMedia("(max-width: 680px)");
   const platforms = { Windows: "pc", macOS: "mac", Android: "droid", iOS: "phone" };
   const statuses = { online: "在线", offline: "离线", busy: "连接中", unavailable: "未连接", loading: "同步中", legacy: "旧版服务" };
@@ -398,9 +401,67 @@
     return !state.devices?.length ? "在另一台设备登录同一个 Reign 账号，就能在这里看到它。" : "";
   }
   function closeSheets() {
-    for (const sheet of [rename, incoming]) if (sheet.open) sheet.close();
+    for (const sheet of [rename, incoming, accountOptions, request]) if (sheet.open) sheet.close();
   }
+  function closeRequest() {
+    clearTimeout(quickTimer);
+    if (request.open) request.close();
+    shownRequest = "";
+    for (const id of ["quickApp", "quickUser", "quickDigits", "quickPermissions"]) text(id, "");
+  }
+  function renderQuickLogin() {
+    const config = state.phase === "idle" && ["macOS", "Windows"].includes(state.platform) && state.quickLogin;
+    profile.disabled = !config;
+    if (config) profile.title = "本机快捷登录";
+    else profile.removeAttribute("title");
+    quick.checked = config && ["starting", "on"].includes(config.mode);
+    quick.disabled = !config || (state.directory !== "ready" && !quick.checked);
+    const status = config && (config.mode === "starting" ? "正在连接…" : config.message);
+    text("quickStatus", status);
+    show("quickStatus", Boolean(status));
+    if (!config && accountOptions.open) accountOptions.close();
+    const next = config && config.mode === "on" && config.request;
+    if (!next || next.username !== state.user || next.expires * 1000 <= Date.now() || next.nonce === submitted) {
+      closeRequest();
+      return;
+    }
+    if (shownRequest === next.nonce) return;
+    closeSheets();
+    closeRequest();
+    shownRequest = next.nonce;
+    text("quickApp", next.name);
+    text("quickUser", next.username);
+    text("quickDigits", next.digits.slice(0, 3) + " " + next.digits.slice(3));
+    el("quickPermissions").replaceChildren(...next.permissions.map(permission => {
+      const li = document.createElement("li");
+      li.textContent = permission.label + " · " + permission.id;
+      return li;
+    }));
+    request.showModal();
+    el("quickDeny").focus({preventScroll:true});
+    quickTimer = setTimeout(closeRequest, Math.max(0, next.expires * 1000 - Date.now()));
+  }
+  profile.onclick = () => { if (!profile.disabled) accountOptions.showModal(); };
+  quick.onchange = () => {
+    quick.disabled = true;
+    send("quickLogin", {enabled: quick.checked});
+  };
+  function decide(approve) {
+    const next = state.quickLogin?.request;
+    if (state.phase === "idle" && request.open && next && shownRequest === next.nonce &&
+        next.expires * 1000 > Date.now() && submitted !== next.nonce) {
+      submitted = next.nonce;
+      send("quickDecide", {nonce: submitted, approve});
+    }
+    closeRequest();
+  }
+  el("quickApprove").onclick = () => decide(true);
+  el("quickDeny").onclick = () => decide(false);
+  request.oncancel = e => { e.preventDefault(); decide(false); };
   function renderDevices(previous) {
+    renderQuickLogin();
+    const alert = state.quickLogin?.message;
+    if (alert && !accountOptions.open && alert !== previous.quickLogin?.message) notice(alert);
     if (state.phase !== "idle") {
       closeSheets();
       if (state.phase === "offline") {
@@ -424,7 +485,6 @@
     if (activeId) Array.from(list.children).find(node => node.dataset.id === activeId)?.focus({preventScroll:true});
     text("deviceCount", String(rows.length + 1));
     text("accountName", state.user);
-    el("accountName").title = state.user || "";
     text("avatar", (Array.from(state.user || "")[0] || "R").toUpperCase());
     el("refreshDevices").disabled = state.directory === "loading";
     const hint = directoryMessage();
@@ -524,7 +584,10 @@
       saved(false);
       show("forgetWarning", false);
     }
-    if (state.phase === "idle") issuer.value = "";
+    if (state.phase === "idle") {
+      issuer.value = "";
+      all(".endpoint").forEach(item => { item.textContent = ""; });
+    }
     show("setup", !viewing() && page !== "idle");
     show("idle", page === "idle");
     renderDevices(previous);

@@ -303,6 +303,9 @@ html { color-scheme: light }
   flex:none; display:flex; align-items:center; gap:10px; margin-top:auto;
   padding:13px 4px 13px 12px; border-top:1px solid #dae4f0;
 }
+#accountProfile { padding:3px 7px 3px 3px; margin:-3px; min-height:0; gap:10px; border:none; color:inherit; background:transparent; flex:0 1 auto; justify-content:flex-start; text-align:left }
+#accountProfile:disabled { opacity:1; transform:none }
+#accountProfile:enabled:hover { background:#e3edfd }
 #avatar { display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:50%; color:#1750b0; font-size:14px; font-weight:650; background:#dbe9fc }
 #accountName { font-size:14px; font-weight:570; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #logout { margin-left:auto }
@@ -338,6 +341,23 @@ html { color-scheme: light }
 .sheet input { margin-top:12px }
 .sheet label { margin:16px 0 0 }
 .sheet > button, .sheet form button { width:100%; margin-top:12px }
+#quickOption { display:flex; align-items:center; gap:10px; font-size:15px; cursor:pointer }
+#quickToggle { flex:none; padding:0; width:18px; height:18px; margin:0; min-height:0; accent-color:var(--blue) }
+#quickStatus { margin:12px 0 0; color:var(--dim) }
+#quickRequest { width:min(438px,100% - 36px); overflow-wrap:anywhere }
+#quickRequest p { margin:10px 0 }
+#quickDigits { display:block; padding:10px; font-size:28px; text-align:center; color:#1552b4; background:#ecf4ff; border-radius:11px; letter-spacing:3px }
+#quickPermissions { padding-left:20px; margin:10px 0 18px; font-size:13px; line-height:1.7; color:#415874 }
+#quickRequest .buttons { display:grid; grid-template-columns:1fr 1.6fr; gap:10px }
+#quickRequest .buttons button { padding-inline:6px; font-size:15px; min-height:42px }
+@media (min-width:681px) and (max-height:470px) {
+  #quickRequest { width:min(610px,100% - 36px); padding:16px 20px; max-height:calc(100% - 18px) }
+  #quickRequest p { margin:6px 0 }
+  #quickDigits { position:absolute; top:14px; right:20px; padding:6px 12px; font-size:22px }
+  #quickRequest p:first-of-type { padding-right:156px }
+  #quickPermissions { margin:6px 0 12px; columns:2 }
+  #quickPermissions li { break-inside:avoid }
+}
 #incomingCaller { font-size:18px; color:#142741; word-break:break-word }
 #joining .spinner { margin:0 0 18px }
 #callTitle { overflow-wrap:anywhere }

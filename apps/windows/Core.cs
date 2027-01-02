@@ -38,9 +38,11 @@ internal static class Core
 
     public static bool IsUiCommand(string type) => type is
         "ready" or "discoverLan" or "cancelLan" or "login" or "link" or "confirmLink" or "trust" or "authenticate" or "deviceKey" or "forget" or
-        "connectDevice" or "refreshDevices" or "renameDevice" or "logout" or "approve" or "stop" or "input" or "rift";
+        "connectDevice" or "refreshDevices" or "renameDevice" or "quickLogin" or "quickDecide" or
+        "logout" or "approve" or "stop" or "input" or "rift";
 
     public static bool CheckPolicy() =>
+        IsUiCommand("quickLogin") && IsUiCommand("quickDecide") && !IsUiCommand("shutdown") &&
         IsUiCommand("connectDevice") && IsUiCommand("refreshDevices") && IsUiCommand("renameDevice") &&
         !IsUiCommand("host") && !IsUiCommand("join") && !IsUiCommand("machine") && !IsUiCommand("answer") && IsUiCommand("discoverLan") && IsUiCommand("cancelLan") &&
         IsUiCommand("ready") && IsUiCommand("trust") && IsUiCommand("authenticate") &&

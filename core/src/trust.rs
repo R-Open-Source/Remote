@@ -155,7 +155,7 @@ impl Store {
 
     // Lock a stable inode while atomically replacing the whole record. A crash
     // cannot separate a device secret, its public ID and the version mark.
-    fn lock(&self) -> Result<File> {
+    pub(super) fn lock(&self) -> Result<File> {
         let root = self.folder()?;
         let mut options = OpenOptions::new();
         options.create(true).read(true).write(true);

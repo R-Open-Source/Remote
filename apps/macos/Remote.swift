@@ -27,6 +27,9 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("io.github.ayasukaran.remote/Reign", isDirectory: true)
             remote_start_at("macOS", folder.path)
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(screenLocked(_:)),
+                name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
             let name = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
             if let data = try? JSONSerialization.data(withJSONObject: ["type": "machine", "name": name]) {
                 remote_command(String(decoding: data, as: UTF8.self))
@@ -102,7 +105,8 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = object["type"] as? String,
               ["ready", "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
-               "connectDevice", "refreshDevices", "renameDevice", "logout", "approve", "stop", "input", "rift"].contains(type)
+               "connectDevice", "refreshDevices", "renameDevice", "quickLogin", "quickDecide",
+               "logout", "approve", "stop", "input", "rift"].contains(type)
         else { return }
         if type == "ready", timer == nil {
             let poll = Timer(timeInterval: 0.024, target: self, selector: #selector(pump),
@@ -175,11 +179,13 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     @objc private func stop() { remote_command(#"{"type":"stop"}"#) }
+    @objc private func screenLocked(_ notification: Notification) { stop() }
 
     private func shutdown() {
         guard !closing else { return }
         closing = true
-        stop()
+        DistributedNotificationCenter.default().removeObserver(self)
+        remote_command(#"{"type":"shutdown"}"#)
         timer?.invalidate()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "remote")
         showStopButton(false)
@@ -200,8 +206,8 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         shutdown()
-        // Give the native worker time to release held pointer and keyboard state.
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
+        // Release held input and withdraw the local login offer on normal exit.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800)) {
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
