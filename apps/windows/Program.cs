@@ -140,6 +140,7 @@ internal sealed class RemoteWindow : Form
                     if (!smoke) { startup.Stop(); Success = true; }
                     web.PostWebMessageAsJson(json);
                     break;
+                case "lan":
                 case "notice":
                     web.PostWebMessageAsJson(json);
                     break;

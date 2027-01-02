@@ -77,6 +77,7 @@ class MainActivity : Activity() {
                 ready = true
                 main.post(pump)
             }
+            "discoverLan" -> if (!offline || !resumed || scanning || shareRequested) return
             "scan" -> {
                 if (offline && resumed && !scanning && !shareRequested) {
                     scanning = true

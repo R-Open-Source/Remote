@@ -25,9 +25,12 @@ pub fn find() -> Option<PathBuf> {
         .ok()
         .and_then(|key| key.get_string("InstallLocation").ok())
         .map(|dir| PathBuf::from(dir).join("rift.exe"));
-    let default = directories::BaseDirs::new()
-        .map(|dirs| dirs.data_local_dir().join("Programs/Rift/rift.exe"));
-    [registered, default]
+    let programs = directories::BaseDirs::new().map(|dirs| dirs.data_local_dir().join("Programs"));
+    let shared = programs
+        .as_ref()
+        .map(|dir| dir.join("ROpenSource/Rift/rift.exe"));
+    let legacy = programs.map(|dir| dir.join("Rift/rift.exe"));
+    [registered, shared, legacy]
         .into_iter()
         .flatten()
         .find(|path| executable(path))

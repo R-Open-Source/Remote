@@ -11,8 +11,14 @@
 <body>
   <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
-      <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
-      <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M10.5 19.5h3"/></symbol>
+      <symbol id="nearby" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 8-8"/>
+        <circle cx="12" cy="12" r="1.3" fill="currentColor"/>
+      </symbol>
+      <symbol id="pair" viewBox="0 0 24 24"><path d="M9 15l6-6m-4.5-3 1.4-1.4a5.3 5.3 0 0 1 7.5 7.5L18 13.5M13.5 18l-1.4 1.4a5.3 5.3 0 0 1-7.5-7.5L6 10.5"/></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 4v6h-6m-10 10v-6h6M4.3 9a8 8 0 0 1 15.4 1m-15.4 4a8 8 0 0 0 15.4 1"/></symbol>
       <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.4M7 17.5h.4"/></symbol>
       <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M3 12h18"/><path d="M8 8h2m4 0h2M8 16h2m4 0h2"/></symbol>
       <symbol id="arrowRight" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
@@ -28,12 +34,6 @@
     </defs>
   </svg>
   <main id="setup" data-phase="offline">
-    <header>
-      <div class="brand">
-        <img src="icon.png" width="40" height="40" alt="">Remote
-      </div>
-      <div class="device"><svg class="ic" aria-hidden="true"><use id="localIcon" href="#screen"/></svg><span id="localName">本机</span></div>
-    </header>
     <div class="scene" aria-hidden="true">
       <svg class="art" viewBox="0 0 500 420" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -105,24 +105,28 @@
     <section id="panel">
       <div id="offline">
         <div id="direct">
-          <h1>连接你的设备</h1>
-          <p>在两台设备上登录同一 Reign 账号，<br>即可共享屏幕或发起远程控制。</p>
+          <h1 class="brand"><img src="icon.png" width="44" height="44" alt="">连接 Reign</h1>
           <form id="signin" novalidate>
-            <label for="issuer">Reign 地址、连接链接或永久 ID</label>
+            <label for="issuer">地址、链接或永久 ID</label>
             <div class="address">
               <svg class="ic" aria-hidden="true"><use href="#server"/></svg>
-              <input id="issuer" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="route://192.168.1.50:8788" required>
+              <input id="issuer" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+              <button id="recent" type="button" aria-label="已保存的连接" aria-expanded="false" aria-controls="saved" title="已保存的连接" hidden><svg class="ic" aria-hidden="true"><use href="#down"/></svg></button>
+              <button id="scanCode" type="button" aria-label="扫描连接码" title="扫描连接码" hidden><svg class="ic" aria-hidden="true"><use href="#scan"/></svg></button>
             </div>
-            <button class="primary" type="submit">连接 Reign <svg class="ic" aria-hidden="true"><use href="#arrowRight"/></svg></button>
+            <div id="saved" hidden>
+              <button type="button" id="useSaved"></button>
+              <button type="button" id="useId"></button>
+              <button type="button" id="forget">清除本机配对</button>
+            </div>
+            <button class="primary" type="submit">继续</button>
           </form>
           <div class="login-actions">
-            <button class="link" id="scanCode" hidden><svg class="ic" aria-hidden="true"><use href="#scan"/></svg>扫描连接码</button>
-            <button class="link" id="showPairing">设备配对</button>
-            <button class="link" id="useId" hidden>填入已配对的 ID</button>
-            <button class="link muted" id="forget" hidden>清除本机配对</button>
+            <button class="link" id="searchLan" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#nearby"/></svg>搜索局域网</button>
+            <button class="link" id="showPairing"><svg class="ic" aria-hidden="true"><use href="#pair"/></svg>设备配对</button>
           </div>
           <div id="forgetWarning" hidden>
-            <p>将移除本机的服务器信任记录、设备密钥和永久 ID。再次配对需要管理员重新签发配置。</p>
+            <p>清除后会移除信任记录、密钥和永久 ID。再次配对需管理员重新签发。</p>
             <div class="buttons">
               <button id="cancelForget">保留</button>
               <button id="confirmForget" class="danger">确认清除</button>
@@ -131,15 +135,15 @@
         </div>
         <div id="pairing" hidden>
           <h1>配对这台设备</h1>
-          <p>把本机公钥交给管理员。在上一页扫描或粘贴专属链接，也可在这里导入配对文件。</p>
+          <p>把公钥交给管理员，再粘贴专属链接或配对文件。</p>
           <div class="field-heading">
             <label for="devicePublic">本机公钥</label>
             <button id="copyPublic" class="link" type="button">复制公钥</button>
           </div>
           <textarea class="mono" id="devicePublic" rows="2" spellcheck="false" readonly></textarea>
           <form id="importPairing" novalidate>
-            <label for="offer">配对配置</label>
-            <textarea class="mono" id="offer" placeholder="粘贴 .route-pairing.json 的完整内容" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16384" rows="3"></textarea>
+            <label for="offer">配对链接或配置</label>
+            <textarea class="mono" id="offer" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="16384" rows="3"></textarea>
             <label for="pairPin">管理员提供的配对指纹</label>
             <input id="pairPin" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="64 位 SHA-256 指纹" maxlength="128">
             <div class="buttons">
@@ -182,7 +186,7 @@
           <input id="password" type="password" autocomplete="off" maxlength="1024" required placeholder="请输入密码">
           <p id="authTitle"></p>
           <ul id="scopes"></ul>
-          <p id="duration">Remote 重启后需重新登录。</p>
+          <p id="duration">重启应用后需重新登录。</p>
           <div class="buttons">
             <button class="stop" type="button">取消</button>
             <button class="primary" type="submit">登录并授权</button>
@@ -193,8 +197,8 @@
         <h1>连接远程设备</h1>
         <p>在另一台设备上选择「共享本机屏幕」，<br>然后在这里输入对方显示的共享码。</p>
         <form id="join" novalidate>
-          <label for="code">8 位共享码</label>
-          <input id="code" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0000 0000" required>
+          <label for="code">对方的 8 位共享码</label>
+          <input id="code" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button type="submit" class="primary">连接设备</button>
         </form>
         <button id="host"><svg class="ic" aria-hidden="true"><use href="#share"/></svg>共享本机屏幕</button>
@@ -203,7 +207,7 @@
       <div id="waiting" hidden>
         <div id="invite">
           <h1>本机共享码</h1>
-          <p>在另一台设备上登录同一账号，输入以下共享码。核对指纹并确认后才会共享画面。</p>
+          <p>在另一台设备上用同一账号输入共享码。</p>
           <output id="inviteCode" class="digits"></output>
           <p class="hint"><i class="spinner"></i>等待对方连接</p>
         </div>
@@ -226,7 +230,6 @@
       </div>
       <div id="connecting" hidden>
         <i class="spinner"></i><h1>正在建立连接</h1>
-        <p>等待双方确认后优先尝试 P2P 直连，无法直连时使用中继。</p>
         <button class="stop">取消连接</button>
       </div>
       <div id="sharing" hidden>
@@ -245,6 +248,17 @@
       </div>
     </section>
   </main>
+  <dialog id="lan" aria-labelledby="lanTitle" aria-describedby="lanStatus">
+    <div class="lan-head">
+      <h2 id="lanTitle">局域网中的 Reign</h2>
+      <button id="lanClose" aria-label="关闭" autofocus><svg class="ic" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div class="lan-progress" aria-live="polite">
+      <i class="spinner" id="lanSpinner"></i><span id="lanStatus"></span>
+    </div>
+    <div id="lanList" role="group" aria-label="找到的服务器"></div>
+    <button id="lanRetry" hidden><svg class="ic" aria-hidden="true"><use href="#refresh"/></svg>重新搜索</button>
+  </dialog>
   <main id="viewer" hidden>
     <div class="bar">
       <div class="details"><strong class="peer"></strong><span class="path"></span></div>

@@ -4,6 +4,7 @@
 
 mod addresses;
 mod direct;
+pub mod lan;
 mod punch;
 mod relay;
 pub use direct::Listener;

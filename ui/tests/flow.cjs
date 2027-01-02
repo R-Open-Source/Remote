@@ -11,6 +11,9 @@ const index = pathToFileURL(resolve(__dirname, "../index.html")).href;
 const previewDir = process.env.PREVIEW_DIR || resolve(__dirname, "../../dist/previews");
 const engine = process.env.BROWSER === "webkit" ? webkit : chromium;
 const errors = [];
+// WebKit screenshots inject an inline "body {}" stylesheet for animation
+// synchronization. Keep the real application CSP enabled in both engines.
+const previews = process.env.PREVIEWS && engine === chromium;
 
 async function run(browser, platform, width, height) {
   const mobile = platform === "iOS" || platform === "Android";
@@ -43,10 +46,15 @@ async function run(browser, platform, width, height) {
   assert(await logo.isVisible());
   assert(await logo.evaluate(img => img.complete && img.naturalWidth >= img.width &&
     img.naturalWidth === img.naturalHeight));
-  assert.equal(await page.inputValue("#issuer"), mobile ? "" : "route://localhost:8788");
-  if (process.env.PREVIEWS && (platform === "macOS" || platform === "iOS")) {
+  assert.equal(await page.inputValue("#issuer"), "");
+  assert.equal(await page.getAttribute("#issuer", "placeholder"), null);
+  assert.equal(await page.locator("#setup header").count(), 0);
+  assert(!(await page.isVisible("#recent")));
+  assert(!(await page.locator("#offline").innerText()).includes("Remote"));
+  assert(await page.isVisible("#searchLan"));
+  if (previews && (platform === "macOS" || platform === "iOS")) {
     mkdirSync(previewDir, { recursive: true });
-    await page.screenshot({ path: resolve(previewDir, (mobile ? "phone" : "desktop") + ".png") });
+    await page.screenshot({ caret: "initial", path: resolve(previewDir, (mobile ? "phone" : "desktop") + ".png") });
   }
   async function checkForm(name) {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
@@ -56,18 +64,64 @@ async function run(browser, platform, width, height) {
       assert.equal(a.y, b.y);
       assert.equal(a.height, b.height);
     }
-    if (process.env.PREVIEWS) {
+    if (previews) {
       mkdirSync(previewDir, { recursive: true });
-      await page.screenshot({ path: resolve(previewDir, platform + "-" + name + ".png"), fullPage: true });
+      await page.screenshot({ caret: "initial", path: resolve(previewDir, platform + "-" + name + ".png"), fullPage: true });
     }
   }
   for (const invalid of ["http://reign.example.net", "route://user:pass@evil.test", "route://id/unpaired",
       "route://demo?token=123", "route://host/path", ""]) {
     await page.fill("#issuer", invalid);
-    await click("#signin button");
+    await click("#signin .primary");
     assert.equal((await events()).length, 0);
     assert(!(await page.isVisible("#password")));
   }
+  assert(!(await page.innerText("#status")).includes("192.168."));
+  const lan = (request, addresses, done = true) => page.evaluate(
+    msg => window.remoteEvent(msg), { type: "lan", request, addresses, done });
+  const hit = "route://192.168.123.42:8788";
+  await page.fill("#issuer", "keep-me");
+  await click("#searchLan");
+  assert.deepEqual(await events(), [{ type: "discoverLan", request: 1 }]);
+  assert(await page.isVisible("#lanSpinner"));
+  await lan(1, [hit], false);
+  assert.equal(await page.locator("#lanList button").count(), 1);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await events(), [{ type:"cancelLan", request:1 }]);
+  assert.equal(await page.inputValue("#issuer"), "keep-me");
+  await click("#searchLan");
+  assert.deepEqual(await events(), [{ type:"discoverLan", request:2 }]);
+  await lan(1, [hit]);
+  assert.equal(await page.locator("#lanList button").count(), 0);
+  await lan(2, []);
+  assert(await page.isVisible("#lanRetry"));
+  assert(!(await page.isVisible("#lanSpinner")));
+  assert.match(await page.innerText("#lanStatus"), /未找到/);
+  await click("#lanRetry");
+  assert.deepEqual(await events(), [{ type:"discoverLan", request:3 }]);
+  await lan(3, [hit,hit], false);
+  await lan(3, [hit,"route://192.168.123.29:8788"]);
+  assert.equal(await page.locator("#lanList button").count(), 2);
+  await checkForm("lan");
+  await click("#lanList button:first-child");
+  assert(!(await page.isVisible("#lan")));
+  assert.equal(await page.inputValue("#issuer"),hit);
+  assert.deepEqual(await events(), []);
+  await click("#signin .primary");
+  assert.deepEqual(await events(), [{ type:"login",issuer:hit }]);
+  await click("#searchLan");
+  assert.deepEqual(await events(), [{ type:"discoverLan", request:4 }]);
+  await lan(4, [hit], false);
+  await click("#lanList button");
+  assert.deepEqual(await events(), [{type:"cancelLan", request:4}]);
+  await lan(4, [hit]);
+  assert(!(await page.isVisible("#lan")));
+  await click("#searchLan");
+  await events();
+  await state("login");
+  assert(!(await page.isVisible("#lan")));
+  assert.deepEqual(await events(), [{type:"cancelLan", request:5}]);
+  await state("offline");
   const address = "route://reign.example.net:8788";
   const pin = "a3c00ca156b3eda9".repeat(4);
   assert.equal(await page.isVisible("#scanCode"), mobile);
@@ -78,7 +132,7 @@ async function run(browser, platform, width, height) {
   const rawLink = "route://enc/v1/" + "A".repeat(1770) + "#reign-v1=opaque&sha256=" + pin;
   for (const value of [address + "#sha256=" + pin, "route://test#fragment", rawLink]) {
     await page.fill("#issuer", value);
-    await click("#signin button");
+    await click("#signin .primary");
     assert.deepEqual(await events(), [{ type: "link", value }]);
     assert.equal(await page.inputValue("#issuer"), "");
   }
@@ -92,7 +146,7 @@ async function run(browser, platform, width, height) {
   await state("offline");
   await page.fill("#issuer", address);
   await state("offline");
-  await click("#signin button");
+  await click("#signin .primary");
   assert.deepEqual(await events(), [{ type: "login", issuer: address }]);
   await state("login");
   await click("#login .stop");
@@ -140,9 +194,25 @@ async function run(browser, platform, width, height) {
   await click("#authorize .stop");
   assert.deepEqual(await events(), [{type:"stop"}]);
   const boundId = "route://id/" + "d".repeat(43);
+  await state("offline");
+  await page.fill("#issuer", "");
+  await state("offline", {savedAddress:address, devicePublic, boundId});
+  assert.equal(await page.inputValue("#issuer"), "");
+  await click("#recent");
+  await click("#useSaved");
+  assert.equal(await page.inputValue("#issuer"), address);
+  await click("#recent");
+  await click("#useId");
+  assert.equal(await page.inputValue("#issuer"), boundId);
+  await page.fill("#issuer", "still-typing");
   await state("offline", {savedAddress:boundId, devicePublic, boundId});
-  await click("#signin button");
+  assert.equal(await page.inputValue("#issuer"), "still-typing");
+  await click("#recent");
+  assert(!(await page.isVisible("#useId")));
+  await click("#useSaved");
+  await click("#signin .primary");
   assert.deepEqual(await events(), [{type:"login",issuer:boundId}]);
+  await click("#recent");
   await click("#forget");
   assert.deepEqual(await events(), []);
   await click("#confirmForget");

@@ -518,20 +518,27 @@ def update(admin, csrf, previous, package):
     old = admin.tokens(SCOPE, CLIENT)["access_token"]
     space = personal_space(old)
     services = admin.route(("core", "services.list"), token=old)["services"]
-    assert set(services[0]["operations"]) == {"session.attach", "relay.attach"}
-    assert "可读取 QUIC 来源 IP 和 UDP 端口" not in admin.call(HOME)
+    ops = set(services[0]["operations"])
+    supports_udp = "udp.observe" in ops
+    assert ops - {"udp.observe"} == {"session.attach", "relay.attach"}
+    assert ("可读取 QUIC 来源 IP 和 UDP 端口" in admin.call(HOME)) == supports_udp
     with (ROOT / "server/service.toml").open("rb") as manifest:
         version = tomllib.load(manifest)["release"]
     install(admin, csrf, package, upgrading_to=version)
     assert "可读取 QUIC 来源 IP 和 UDP 端口" in admin.call(HOME)
-    admin.route(("core", "identity.get"), token=old, status=401)
+    if supports_udp:
+        assert personal_space(old) == space
+    else:
+        admin.route(("core", "identity.get"), token=old, status=401)
     fresh = admin.tokens(SCOPE, CLIENT)["access_token"]
     assert personal_space(fresh) == space
     page = admin.call("/admin/data?service=remote")
     assert re.search(r'name="value\.rooms_per_space"[^>]* value="7"', page)
     assert re.search(r'name="value\.stun_server"[^>]* value=""', page)
     print(
-        "PASS  v3 in-place update, UDP permission visible, old grant revoked, space and settings retained",
+        "PASS  v3 in-place update, UDP permission visible, old grant "
+        + ("retained" if supports_udp else "revoked")
+        + ", space and settings retained",
         flush=True,
     )
 
@@ -609,7 +616,7 @@ def main():
     parser.add_argument(
         "--update-from",
         type=Path,
-        help="update the signed 0.3.0-pre.1 service in place to --package-dir",
+        help="update a previous signed v3 service in place to --package-dir",
     )
     parser.add_argument(
         "--portal",

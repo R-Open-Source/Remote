@@ -45,10 +45,12 @@ pub fn find() -> Option<PathBuf> {
         let registered = NSWorkspace::sharedWorkspace()
             .URLForApplicationWithBundleIdentifier(&NSString::from_str(BUNDLE_ID))
             .and_then(|url| url.to_file_path());
-        let user = std::env::home_dir().map(|home| home.join("Applications/Rift.app"));
+        let user = std::env::home_dir().map(|home| home.join("Applications"));
         [
             registered,
-            user,
+            user.as_ref().map(|dir| dir.join("ROpenSource/Rift.app")),
+            user.map(|dir| dir.join("Rift.app")),
+            Some(PathBuf::from("/Applications/ROpenSource/Rift.app")),
             Some(PathBuf::from("/Applications/Rift.app")),
         ]
         .into_iter()

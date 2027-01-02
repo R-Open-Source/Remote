@@ -14,8 +14,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-ARCHIVE = "Remote-Windows-x64.zip"
-SETUP = "Remote-Windows-x64-Setup.exe"
+ARCHIVE = "Remote-Online-windows-x86_64.zip"
+SETUP = "Remote-Online-windows-x86_64-Setup.exe"
 
 
 def require(ok, why):
@@ -104,15 +104,16 @@ def check_install(setup, payload, version, work):
         and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted",
         "Only install in a disposable hosted Windows runner",
     )
-    app = Path(os.environ["LOCALAPPDATA"]) / "Programs/Remote"
+    programs = Path(os.environ["LOCALAPPDATA"]) / "Programs"
+    app = programs / "ROpenSource/Remote"
+    legacy = programs / "Remote"
     menu = (
         Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Remote.lnk"
     )
-    key = (
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\R-Open-Source.Remote_is1"
-    )
+    prefix = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\R-Open-Source."
+    key = prefix + "Remote_is1"
 
-    def registered():
+    def registration():
         try:
             with winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER,
@@ -120,68 +121,149 @@ def check_install(setup, payload, version, work):
                 0,
                 winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
             ) as reg:
-                return winreg.QueryValueEx(reg, "DisplayVersion")[0]
+                return (
+                    winreg.QueryValueEx(reg, "DisplayVersion")[0],
+                    Path(winreg.QueryValueEx(reg, "InstallLocation")[0]),
+                )
         except FileNotFoundError:
             return None
 
     require(
-        not app.exists() and not menu.exists() and registered() is None,
+        not any(p.exists() for p in (app, legacy, menu)) and registration() is None,
         "Expected clean runner",
     )
-    marker = app / "unrelated-user-file.txt"
     flags = ["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"]
-    for language in ("zh_CN", "en"):
-        run(setup, "/SP-", "/LANG=" + language, *flags)
+
+    def install(dest, language="zh_CN", extra=(), smoke=False):
+        run(setup, "/SP-", "/LANG=" + language, *flags, *extra)
         require(
-            registered() == version and menu.is_file(),
-            "Missing registration or shortcut",
+            registration() == (version, dest) and menu.is_file(),
+            f"Expected {dest}, got {registration()}",
         )
+        for path in (app, legacy, dest / "Remote", dest / "ROpenSource/Remote"):
+            if path != dest:
+                require(not (path / "Remote.exe").exists(), "Duplicate installation")
         for file in payload.rglob("*"):
             if file.is_file():
                 require(
-                    sha(file) == sha(app / file.relative_to(payload)),
+                    sha(file) == sha(dest / file.relative_to(payload)),
                     "Installed file mismatch",
                 )
-        run(
-            app / "Remote.exe",
-            "--smoke-test",
-            cwd=app,
-            env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(work / language)),
-        )
-        # The browser process closes asynchronously after WinForms exits.
-        # Only remove the temporary profile belonging to this smoke launch.
-        profile = work / language
-        deadline = time.monotonic() + 30
-        while profile.exists():
-            # WebView2 can also rename or delete Preferences.*.tmp mid-walk.
-            time.sleep(0.25)
-            if not profile.exists():
+        if smoke:
+            profile = work / language
+            run(
+                dest / "Remote.exe",
+                "--smoke-test",
+                cwd=dest,
+                env=dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(profile)),
+            )
+            # WebView2 may briefly retain or rename files after WinForms exits.
+            deadline = time.monotonic() + 30
+            while profile.exists():
+                time.sleep(0.25)
+                if not profile.exists():
+                    break
+                try:
+                    shutil.rmtree(profile)
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+            print(
+                "PASS installed",
+                language,
+                version,
+                "including WebView2 and native bridge",
+            )
+
+    def uninstall(dest):
+        marker = dest / "unrelated-user-file.txt"
+        require(marker.read_text() == "keep", "Upgrade removed unrelated user data")
+        run(dest / "unins000.exe", *flags)
+        for _ in range(120):
+            if (
+                not menu.exists()
+                and not (dest / "Remote.exe").exists()
+                and registration() is None
+            ):
                 break
-            try:
-                shutil.rmtree(profile)
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise
-        if language == "zh_CN":
-            marker.write_text("keep")
-        require(marker.read_text() == "keep", "Reinstall removed user data")
-        print(
-            "PASS installed", language, version, "including WebView2 and native bridge"
-        )
-    run(app / "unins000.exe", *flags)
-    for _ in range(120):
-        if (
-            not menu.exists()
-            and not (app / "Remote.exe").exists()
-            and registered() is None
-        ):
-            break
-        time.sleep(0.25)
-    else:
-        raise RuntimeError("Uninstall failed")
-    require(marker.read_text() == "keep", "Uninstall removed unrelated user data")
-    marker.unlink()
-    print("PASS uninstalled Remote, preserved unrelated data")
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Uninstall failed")
+        require(marker.read_text() == "keep", "Uninstall removed unrelated user data")
+        marker.unlink()
+        print("PASS uninstalled Remote, preserved unrelated data")
+
+    install(app, smoke=True)
+    (app / "unrelated-user-file.txt").write_text("keep")
+    install(app, "en", smoke=True)
+    uninstall(app)
+
+    # This is the last signed-off preview at the pre-ROpenSource location.
+    # Verify the exact public artifact before running it on the disposable VM.
+    prev = work / "previous-setup.exe"
+    run(
+        "curl.exe",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "-fsSL",
+        "--retry",
+        "3",
+        "-o",
+        prev,
+        "https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Windows-x64-Setup.exe",
+    )
+    require(
+        sha(prev) == "e4b0b2eb0038b16828d34520045446a9abaad3321aa51d4141e1d1b32c1aaf72",
+        "Unexpected pre.2 installer",
+    )
+    for dest in (legacy, work / "Custom install"):
+        run(prev, "/SP-", *flags, *([] if dest == legacy else ["/DIR=" + str(dest)]))
+        require(registration() == ("0.3.0-pre.2", dest), "Old version not installed")
+        (dest / "unrelated-user-file.txt").write_text("keep")
+        install(dest)
+        uninstall(dest)
+        print("PASS upgraded pre.2 at original location", dest.name)
+
+    for product in ("Rime", "Rift"):
+        # Exercise the actual registry layout without installing or launching
+        # the sibling. Only this newly created fixture may be removed.
+        sibling_key = prefix + product + "_is1"
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, sibling_key):
+                raise RuntimeError("Runner already has a sibling installation")
+        except FileNotFoundError:
+            pass
+        shared = work / ("Existing " + product) / "ROpenSource"
+        binary = shared / product / (product.lower() + ".exe")
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"test sibling")
+        dest = shared / "Remote"
+        with winreg.CreateKeyEx(
+            winreg.HKEY_CURRENT_USER,
+            sibling_key,
+            0,
+            winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY,
+        ) as sibling:
+            winreg.SetValueEx(
+                sibling,
+                "InstallLocation",
+                0,
+                winreg.REG_SZ,
+                str(binary.parent) + os.sep,
+            )
+        try:
+            install(dest)
+            (dest / "unrelated-user-file.txt").write_text("keep")
+            install(dest, "en")
+            uninstall(dest)
+            require(binary.read_bytes() == b"test sibling", "Sibling was modified")
+            print("PASS reused", product, "ROpenSource directory")
+        finally:
+            winreg.DeleteKeyEx(
+                winreg.HKEY_CURRENT_USER, sibling_key, winreg.KEY_WOW64_64KEY, 0
+            )
 
 
 def main():

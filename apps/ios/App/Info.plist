@@ -18,7 +18,7 @@
     <key>NSScreenCaptureUsageDescription</key>
     <string>核对设备指纹并确认后，对方可以在本次共享中观看你的屏幕。</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>连接指定的 Reign 服务，并尝试与已确认的设备在局域网直连。</string>
+    <string>用于在局域网搜索 Reign，并与已确认的设备直连。</string>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key><false/>

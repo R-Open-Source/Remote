@@ -16,8 +16,8 @@ $work = Join-Path $dist ('windows-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 $publish = Join-Path $work 'app'
 $verify = Join-Path $work 'verify'
-$archive = Join-Path $work 'Remote-Windows-x64.zip'
-$output = Join-Path $dist 'Remote-Windows-x64.zip'
+$archive = Join-Path $work 'Remote-Online-windows-x86_64.zip'
+$output = Join-Path $dist 'Remote-Online-windows-x86_64.zip'
 
 $priorRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
 Push-Location $root
@@ -68,7 +68,7 @@ try {
     }
     python -B apps/windows/installer.py --directory $work @setupArgs
     if ($LASTEXITCODE) { throw 'Windows installer validation failed.' }
-    $installer = 'Remote-Windows-x64-Setup.exe'
+    $installer = 'Remote-Online-windows-x86_64-Setup.exe'
     Move-Item -LiteralPath (Join-Path $work $installer) -Destination (Join-Path $dist $installer) -Force
     if ([IO.File]::Exists($output)) {
         [IO.File]::Replace($archive, $output, (Join-Path $work 'previous.zip'))
@@ -76,7 +76,7 @@ try {
         [IO.File]::Move($archive, $output)
     }
     $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $output).Hash
-    Write-Output "$zipHash  Remote-Windows-x64.zip"
+    Write-Output "$zipHash  Remote-Online-windows-x86_64.zip"
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $priorRustFlags
     Pop-Location

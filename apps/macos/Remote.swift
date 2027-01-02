@@ -41,6 +41,11 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "Remote"
+        // Keep the system drag region and traffic lights above the web content.
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .white
         window.contentMinSize = NSSize(width: 440, height: 480)
         window.contentView = webView
         window.delegate = self
@@ -92,7 +97,7 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
               json.utf8.count <= 32 * 1024,
               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = object["type"] as? String,
-              ["ready", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
+              ["ready", "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
                "logout", "host", "join", "approve", "stop", "input", "rift"].contains(type)
         else { return }
         if type == "ready", timer == nil {
@@ -119,7 +124,7 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 let sharing = (event["phase"] as? String) == "live" && (event["role"] as? String) == "host"
                 showStopButton(sharing)
                 events.append(event)
-            case "frame", "notice":
+            case "frame", "notice", "lan":
                 events.append(event)
             default: break
             }
@@ -132,7 +137,10 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         webView.callAsyncJavaScript("""
             for (const event of events) window.remoteEvent(event);
             return events.some(e => e.type === 'state' && e.phase === 'offline')
-                && document.styleSheets.length > 0;
+                && document.styleSheets.length > 0
+                && !document.getElementById("issuer").value
+                && !document.getElementById("issuer").placeholder
+                && document.getElementById("searchLan").getBoundingClientRect().width > 0;
             """, arguments: ["events": events], in: nil, in: .page) { [weak self] result in
                 guard let self, !self.closing else { return }
                 self.pending = false

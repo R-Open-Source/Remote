@@ -50,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: windows-setup
-          path: dist/Remote-Windows-x64-Setup.exe
+          path: dist/Remote-Online-windows-x86_64-Setup.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -58,7 +58,7 @@ jobs:
         if: inputs.platform != 'windows-installer'
         with:
           name: windows-x64
-          path: dist/Remote-Windows-x64.zip
+          path: dist/Remote-Online-windows-x86_64.zip
           if-no-files-found: error
           retention-days: 3
 
@@ -77,25 +77,42 @@ jobs:
           rustup override set 1.100.1
           ./apps/macos/build.sh --check-ui
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test ! -e /Applications/Remote.app
-          for round in install reinstall; do
-            sudo installer -pkg dist/Remote-macOS-arm64.pkg -target /
-            cmp dist/Remote.app/Contents/MacOS/Remote /Applications/Remote.app/Contents/MacOS/Remote
-            codesign --verify --deep --strict /Applications/Remote.app
-            /Applications/Remote.app/Contents/MacOS/Remote --check-ui
-            echo "PASS Remote PKG $round"
-          done
-          shasum -a 256 dist/Remote-macOS-arm64.{zip,pkg}
+          current=/Applications/ROpenSource/Remote.app
+          legacy=/Applications/Remote.app
+          test ! -e "$current" && test ! -e "$legacy"
+          pkg=dist/Remote-Online-macos-aarch64.pkg
+          check_remote_install() {
+            sudo installer -pkg "$pkg" -target /
+            cmp dist/Remote.app/Contents/MacOS/Remote "$1/Contents/MacOS/Remote"
+            codesign --verify --deep --strict "$1"
+            "$1/Contents/MacOS/Remote" --check-ui
+            echo "PASS Remote PKG $2"
+          }
+          check_remote_install "$current" install
+          check_remote_install "$current" reinstall
+          test ! -e "$legacy"
+          # Only the app and receipt just installed in this disposable VM.
+          sudo mv "$current" "$RUNNER_TEMP/verified-new-install"
+          sudo pkgutil --forget io.github.ayasukaran.remote
+          old="$RUNNER_TEMP/pre2.pkg"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$old" \
+            https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.pkg
+          echo "07fc252dd2eb90c6c7d21247e9cf68d93035679cbd6172d024263627f3299f61  $old" | shasum -a 256 -c -
+          sudo installer -pkg "$old" -target /
+          test -x "$legacy/Contents/MacOS/Remote"
+          check_remote_install "$legacy" upgrade-pre2
+          test ! -e "$current"
+          shasum -a 256 dist/Remote-Online-macos-aarch64.{zip,pkg}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: macos-arm64
-          path: dist/Remote-macOS-arm64.zip
+          path: dist/Remote-Online-macos-aarch64.zip
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: macos-pkg
-          path: dist/Remote-macOS-arm64.pkg
+          path: dist/Remote-Online-macos-aarch64.pkg
           if-no-files-found: error
           retention-days: 3
 
@@ -121,17 +138,17 @@ jobs:
           for binary in "$app/Remote" "$app/PlugIns/Broadcast.appex/Broadcast"; do
             test "$(xcrun lipo "$binary" -archs)" = arm64
           done
-          shasum -a 256 dist/Remote-iOS-arm64-unsigned.{zip,ipa}
+          shasum -a 256 dist/Remote-Online-ios-aarch64-unsigned.{zip,ipa}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ios-ipa
-          path: dist/Remote-iOS-arm64-unsigned.ipa
+          path: dist/Remote-Online-ios-aarch64-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ios-arm64
-          path: dist/Remote-iOS-arm64-unsigned.zip
+          path: dist/Remote-Online-ios-aarch64-unsigned.zip
           if-no-files-found: error
           retention-days: 3
       - name: Verify native bridge and visible Reign sign-in on a fresh simulator
@@ -263,12 +280,20 @@ jobs:
             curl --proto '=https' -fsSL --retry 3 -o "$prior" "$base/v0.3.0-pre.1/${prior##*/}"
             sha256sum "$prior"
             python3 -B tests/reign.py --portal --nat --update-from "$RUNNER_TEMP/prior" --package-dir "$RUNNER_TEMP/current"
+            mkdir -p "$RUNNER_TEMP/pre2"
+            cp "$key" "$RUNNER_TEMP/pre2/publisher.pub"
+            pre2="$RUNNER_TEMP/pre2/remote-server-0.3.0-pre.2-$PLATFORM.reign"
+            curl --proto '=https' -fsSL --retry 3 -o "$pre2" "$base/v0.3.0-pre.2/${pre2##*/}"
+            sha256sum "$pre2"
+            python3 -B tests/reign.py --service-only --update-from "$RUNNER_TEMP/pre2" --package-dir "$RUNNER_TEMP/current"
+            python3 -B tests/lan.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/reign.py --service-only --managed --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/directory_move.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/links.py --package-dir "$RUNNER_TEMP/current"
           else
             # Only test keys are generated on a runner. Only the ELF leaves it.
             export REMOTE_TEST_SERVER="$PWD/remote-server"
+            python3 -B tests/lan.py
             python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
             python3 -B tests/reign.py --service-only --managed
             python3 -B tests/directory_move.py

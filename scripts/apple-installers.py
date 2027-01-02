@@ -17,11 +17,13 @@ SPEC = importlib.util.spec_from_file_location(
 )
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
-MAC_ZIP = "Remote-macOS-arm64.zip"
-IOS_ZIP = "Remote-iOS-arm64-unsigned.zip"
-PACKAGE = "Remote-macOS-arm64.pkg"
-IPA = "Remote-iOS-arm64-unsigned.ipa"
+MAC_ZIP = "Remote-Online-macos-aarch64.zip"
+IOS_ZIP = "Remote-Online-ios-aarch64-unsigned.zip"
+PACKAGE = "Remote-Online-macos-aarch64.pkg"
+IPA = "Remote-Online-ios-aarch64-unsigned.ipa"
 BUNDLE = "io.github.ayasukaran.remote"
+INSTALL_LOCATION = "/Applications/ROpenSource"
+LEGACY_APP = "/Applications/Remote.app"
 
 
 def run(*args):
@@ -40,12 +42,23 @@ def validate_mac(package, source, folder, smoke=False):
     info = ET.parse(manifest).getroot()
     verify.check(
         info.get("identifier") == BUNDLE
-        and info.get("install-location") == "/Applications",
+        and info.get("install-location") == INSTALL_LOCATION,
         "Wrong installer destination",
     )
     verify.check(
         not list(folder.glob("*/Scripts")) and info.find("scripts") is None,
         "Unexpected install hook",
+    )
+    search = distribution.find("search[@id='previous-remote']")
+    relocate = distribution.find(".//relocate[@search-id='previous-remote']/bundle")
+    verify.check(
+        search is not None
+        and search.get("search-path") == LEGACY_APP
+        and search.find("bundle").get("id") == BUNDLE
+        and relocate is not None
+        and relocate.get("id") == BUNDLE
+        and relocate.get("path") == "Remote.app",
+        "Missing legacy installation search",
     )
     payload = manifest.parent / "Payload"
     app = payload / "Remote.app"
@@ -83,7 +96,7 @@ def mac(source, folder, smoke=False):
         item["RootRelativeBundlePath"] == "Remote.app", "Unexpected application path"
     )
     item.update(
-        BundleIsRelocatable=False,
+        BundleIsRelocatable=True,
         BundleHasStrictIdentifier=True,
         BundleIsVersionChecked=True,
         BundleOverwriteAction="upgrade",
@@ -100,7 +113,7 @@ def mac(source, folder, smoke=False):
         "--component-plist",
         plist,
         "--install-location",
-        "/Applications",
+        INSTALL_LOCATION,
         "--ownership",
         "recommended",
         component,
@@ -114,7 +127,13 @@ def mac(source, folder, smoke=False):
     <volume-check><allowed-os-versions><os-version min="{info["LSMinimumSystemVersion"]}"/></allowed-os-versions></volume-check>
     <choices-outline><line choice="app"/></choices-outline>
     <choice id="app" visible="false"><pkg-ref id="{BUNDLE}"/></choice>
+    <search id="previous-remote" type="component" search-path="{LEGACY_APP}">
+      <bundle id="{BUNDLE}" path="Remote.app"/>
+    </search>
     <pkg-ref id="{BUNDLE}" version="{version}" onConclusion="none">Remote.pkg</pkg-ref>
+    <pkg-ref id="{BUNDLE}">
+      <relocate search-id="previous-remote"><bundle id="{BUNDLE}" path="Remote.app"/></relocate>
+    </pkg-ref>
 </installer-gui-script>
 ''',
         encoding="utf-8",

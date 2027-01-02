@@ -67,6 +67,8 @@ internal static class LocalPage
         var acknowledge = smoke
             ? """
               if (e.data.type === 'state' && e.data.phase === 'offline' && e.data.platform === 'Windows') {
+                const input = document.getElementById('issuer');
+                if (input.value || input.placeholder || !document.getElementById('searchLan').offsetWidth) return;
                 document.querySelector('.brand img').decode().then(() =>
                   window.chrome.webview.postMessage('smoke:ready'));
               }

@@ -66,5 +66,5 @@ trap 'rm -f "$staged"' EXIT
 cp "$apk" "$staged"
 chmod 644 "$staged"
 cmp "$apk" "$staged"
-mv -f "$staged" "$out/Remote-Android-arm64.apk"
-echo "$out/Remote-Android-arm64.apk"
+mv -f "$staged" "$out/Remote-Online-android-aarch64.apk"
+echo "$out/Remote-Online-android-aarch64.apk"

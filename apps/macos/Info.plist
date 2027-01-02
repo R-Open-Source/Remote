@@ -19,7 +19,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>6</string>
+    <string>7</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSApplicationCategoryType</key>
@@ -31,6 +31,6 @@
     <key>NSScreenCaptureUsageDescription</key>
     <string>双方核对并确认共享后，Remote 需要读取主屏幕并传送给获准的设备。</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Remote 使用本地网络连接已确认的设备，优先直接传输屏幕和控制操作。</string>
+    <string>用于在局域网搜索 Reign，并与已确认的设备直连。</string>
 </dict>
 </plist>

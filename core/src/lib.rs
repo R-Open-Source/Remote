@@ -40,7 +40,15 @@ impl Ui {
                 if event["phase"] != "live" {
                     out.frame = None;
                 }
-                out.events.retain(|v| v["type"] != "state");
+                out.events
+                    .retain(|v| v["type"] != "state" && v["type"] != "lan");
+            }
+            Some("lan") => {
+                // Each update is a complete list, scoped to one offline view.
+                if out.snapshot["phase"] != "offline" {
+                    return Ok(());
+                }
+                out.events.retain(|v| v["type"] != "lan");
             }
             Some("stopCapture") => {
                 out.mobile = None;
@@ -60,11 +68,33 @@ impl Ui {
         event["message"] = msg.into();
         let _ = self.event(event);
     }
+
+    async fn discover(self, request: u64) {
+        use remote_link::lan::{self, SearchEnd};
+        let mut addresses = Vec::new();
+        let end = lan::discover(|item| {
+            addresses.push(item);
+            let _ = self.event(json!({
+                "type":"lan", "request":request, "addresses":addresses, "done":false
+            }));
+        })
+        .await;
+        let message = match end {
+            SearchEnd::NoNetwork => "请连接 Wi-Fi 或有线局域网，也可以手动输入地址。",
+            SearchEnd::Permission => "请允许访问本地网络后再试。",
+            SearchEnd::TimedOut => "搜索超时，请检查本地网络权限或手动输入地址。",
+            SearchEnd::Complete => "未找到 Reign。请检查网络和访问权限，其他端口请手动填写。",
+        };
+        let _ = self.event(json!({
+            "type":"lan", "request":request, "addresses":addresses, "done":true, "message":message
+        }));
+    }
 }
 
 enum Action {
     Command(Value),
     Import(String),
+    Discovery { request: u64, cancel: bool },
 }
 
 /// Synthetic network constraints for the integration probe. The native bridge
@@ -173,6 +203,21 @@ impl Client {
                 let state = out.snapshot.clone();
                 if !state.is_null() && !out.events.iter().any(|v| v["type"] == "state") {
                     out.events.push_back(state);
+                }
+            }
+            "discoverLan" | "cancelLan"
+                if dispatch.active.is_none()
+                    && self.ui.0.lock().unwrap().snapshot["phase"] == "offline"
+                    && cmd.as_object().is_some_and(|fields| fields.len() == 2) =>
+            {
+                if let Some(request) = cmd["request"]
+                    .as_u64()
+                    .filter(|n| (1..=u32::MAX as u64).contains(n))
+                {
+                    let _ = dispatch.idle.try_send(Action::Discovery {
+                        request,
+                        cancel: ty == "cancelLan",
+                    });
                 }
             }
             "stop" | "logout" | "captureError" => {
@@ -319,12 +364,14 @@ impl Driver {
 
     async fn run(mut self, mut rx: mpsc::Receiver<Action>, mut stops: watch::Receiver<String>) {
         self.idle("");
+        let mut search = None;
         loop {
             let deadline = self.pending.as_ref().map(|p| p.deadline);
             let action = tokio::select! {
                 biased;
                 _ = self.closed.cancelled() => break,
                 _ = stops.changed() => {
+                    search = None;
                     let message = stops.borrow_and_update().clone();
                     self.cancel_login().await;
                     self.idle(&message); continue;
@@ -334,7 +381,24 @@ impl Driver {
                     self.idle("登录已超时，请重新连接"); continue;
                 }
                 action = rx.recv() => match action { Some(a) => a, None => break },
+                _ = async { if let Some((_, work)) = &mut search { work.await; } }, if search.is_some() => {
+                    search = None;
+                    continue;
+                }
             };
+            // Search is owned by this loop, so cancelling, signing in or
+            // closing the client drops every outstanding check before login.
+            if let Action::Discovery { request, cancel } = action {
+                if cancel {
+                    if search.as_ref().is_some_and(|(id, _)| *id == request) {
+                        search = None;
+                    }
+                } else if self.account.is_none() && self.pending.is_none() {
+                    search = Some((request, Box::pin(self.ui.clone().discover(request))));
+                }
+                continue;
+            }
+            search = None;
             let (tx, actions) = mpsc::channel(128);
             self.dispatch.lock().unwrap().active = Some(tx);
             let closed = self.closed.clone();
@@ -357,6 +421,7 @@ impl Driver {
 
     async fn execute(&mut self, action: Action, actions: mpsc::Receiver<Value>) -> Result<()> {
         let cmd = match action {
+            Action::Discovery { .. } => unreachable!("handled by the idle loop"),
             Action::Import(text) => {
                 ensure!(
                     self.account.is_none() && self.pending.is_none(),

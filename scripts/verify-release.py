@@ -22,7 +22,7 @@ APPLE_VERSION = VERSION.split("-", 1)[0]
 PLATFORMS = ("macos-arm64", "linux-amd64", "linux-arm64")
 UI = {n: (ROOT / "ui" / n).read_bytes() for n in ("index.html", "app.js", "styles.css", "icon.png")}
 ICONSET = "Remote-icons.zip"
-INSTALLERS = {"Remote-Windows-x64-Setup.exe", "Remote-macOS-arm64.pkg", "Remote-iOS-arm64-unsigned.ipa"}
+INSTALLERS = {"Remote-Online-windows-x86_64-Setup.exe", "Remote-Online-macos-aarch64.pkg", "Remote-Online-ios-aarch64-unsigned.ipa"}
 ICONS = (
     "assets/remote-icon.png", "ui/icon.png", "ui/icon.icns", "apps/windows/Remote.ico",
     "apps/ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
@@ -69,11 +69,11 @@ def check_pe(binary):
 def check_installers(folder):
     # The Inno bootstrap may be x86 even when the actual application is
     # x64. CI compares every installed file with the portable x64 ZIP.
-    setup = (folder / "Remote-Windows-x64-Setup.exe").read_bytes()
+    setup = (folder / "Remote-Online-windows-x86_64-Setup.exe").read_bytes()
     check(len(setup) > 10 * 1024**2 and setup.startswith(b"MZ"), "Missing Windows installer")
     offset = struct.unpack_from("<I", setup, 60)[0]
     check(setup[offset:offset + 4] == b"PE\0\0" and b"Inno Setup" in setup, "Invalid Setup executable")
-    check((folder / "Remote-macOS-arm64.pkg").read_bytes().startswith(b"xar!"), "Invalid macOS Installer")
+    check((folder / "Remote-Online-macos-aarch64.pkg").read_bytes().startswith(b"xar!"), "Invalid macOS Installer")
     subprocess.run([sys.executable, "-B", ROOT / "scripts/apple-installers.py", folder, "--verify",
                     "--target", "both" if sys.platform == "darwin" else "ios"], check=True)
 
@@ -211,10 +211,10 @@ def main():
     pub = args.trusted_key.read_bytes()
     check(pub == (folder / "publisher.pub").read_bytes(), "Unrecognized Reign publisher")
     apps = {
-        "Remote-macOS-arm64.zip": "macos",
-        "Remote-Windows-x64.zip": "windows",
-        "Remote-Android-arm64.apk": "android",
-        "Remote-iOS-arm64-unsigned.zip": "ios",
+        "Remote-Online-macos-aarch64.zip": "macos",
+        "Remote-Online-windows-x86_64.zip": "windows",
+        "Remote-Online-android-aarch64.apk": "android",
+        "Remote-Online-ios-aarch64-unsigned.zip": "ios",
     }
     services = {f"remote-server-{VERSION}-{p}.reign": p for p in PLATFORMS}
     names = set(apps) | set(services) | INSTALLERS | {

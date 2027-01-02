@@ -36,12 +36,115 @@
   }
 
   const issuer = el("issuer");
-  let firstSnapshot = true;
   let pairing = false;
   const pinValue = id => el(id).value.replace(/\s/g, "");
   const validPin = pin => /^[0-9a-f]{64}$/i.test(pin);
 
+  function saved(open) {
+    show("saved", open);
+    el("recent").setAttribute("aria-expanded", String(open));
+    if (open) show("forgetWarning", false);
+  }
+  function choose(address) {
+    saved(false);
+    status("");
+    issuer.value = address;
+    issuer.focus();
+  }
+  function suggestion(id, address) {
+    const button = el(id);
+    button.hidden = !address;
+    button.replaceChildren();
+    if (!address) return;
+    const label = document.createElement("small");
+    label.textContent = address === state.boundId ? "已配对的 ID" : "上次连接";
+    const value = document.createElement("span");
+    value.textContent = address;
+    button.append(label, value);
+  }
+  el("recent").onclick = () => saved(el("saved").hidden);
+  el("useSaved").onclick = () => choose(state.savedAddress);
+  el("useId").onclick = () => choose(state.boundId);
+  document.addEventListener("pointerdown", e => {
+    if (!e.target.closest("#saved, #recent")) saved(false);
+  });
+  document.addEventListener("focusin", e => {
+    if (!e.target.closest("#saved, #recent")) saved(false);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !el("saved").hidden) {
+      saved(false);
+      el("recent").focus();
+    }
+  });
+  issuer.oninput = () => status("");
+  const lan = el("lan");
+  let sequence = 0, search = null;
+  function closeSearch() {
+    if (!lan.open) return;
+    if (search?.busy) send("cancelLan", { request: search.request });
+    clearTimeout(search?.timer);
+    search = null;
+    lan.close();
+    el("lanList").replaceChildren();
+  }
+  function startSearch() {
+    if (state.phase !== "offline" || pairing || search?.busy) return;
+    saved(false);
+    show("forgetWarning", false);
+    status("");
+    search = { request: ++sequence, busy: true, seen: new Set() };
+    el("lanList").replaceChildren();
+    show("lanSpinner", true);
+    show("lanRetry", false);
+    text("lanStatus", "正在搜索附近的服务器…");
+    if (!lan.open) lan.showModal();
+    el("lanClose").focus();
+    const request = search.request;
+    search.timer = setTimeout(() => {
+      if (search?.request === request && search.busy) {
+        send("cancelLan", { request });
+        searchResults({ request, addresses: [], done: true, message: "搜索超时，请检查本地网络权限。" });
+      }
+    }, 15000);
+    send("discoverLan", { request });
+  }
+  function searchResults(event) {
+    if (!lan.open || !search?.busy || event.request !== search.request) return;
+    for (const address of event.addresses) {
+      if (search.seen.has(address)) continue;
+      search.seen.add(address);
+      const button = document.createElement("button");
+      button.type = "button";
+      const icon = el("signin").querySelector(".address > svg").cloneNode(true);
+      const arrow = icon.cloneNode(true);
+      arrow.querySelector("use").setAttribute("href", "#arrowRight");
+      button.append(icon, document.createTextNode(address.replace(/^route:\/\//, "")), arrow);
+      button.onclick = () => { closeSearch(); choose(address); };
+      el("lanList").append(button);
+    }
+    if (!event.done) return;
+    clearTimeout(search.timer);
+    search.busy = false;
+    show("lanSpinner", false);
+    show("lanRetry", true);
+    text("lanStatus", search.seen.size ? "选择服务器填入地址" : event.message || "未找到服务器，请检查网络或手动输入地址。");
+  }
+  el("searchLan").onclick = el("lanRetry").onclick = startSearch;
+  el("lanClose").onclick = closeSearch;
+  lan.oncancel = e => { e.preventDefault(); closeSearch(); };
+  lan.onclick = e => {
+    if (e.target !== lan) return;
+    const r = lan.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      closeSearch();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) closeSearch();
+  });
+
   function switchPairing(active) {
+    saved(false);
     pairing = active;
     show("direct", !active);
     show("pairing", active);
@@ -57,7 +160,8 @@
 
   el("signin").onsubmit = event => {
     event.preventDefault();
-    if (state.phase !== "offline" || pairing) return;
+    if (state.phase !== "offline" || pairing || lan.open) return;
+    saved(false);
     const value = issuer.value.trim();
     if (value.includes("#")) {
       issuer.value = "";
@@ -67,7 +171,8 @@
     // The SDK validates the actual address. Never forward account URLs,
     // credentials, query strings, or an unbound permanent ID for discovery.
     if (!/^route:\/\/[^\s/?#@]+$/.test(address) && !(state.boundId && address === state.boundId)) {
-      status("请输入 Route 地址，例如 route://192.168.1.50:8788。永久 ID 需要先在本机配对。", true);
+      status(value.startsWith("route://id/") ? "请先在本机配对这个 ID。" :
+        value ? "请检查地址或连接链接。" : "请输入地址或搜索局域网。", true);
       issuer.focus();
       return;
     }
@@ -104,11 +209,15 @@
       notice("已选中公钥，请手动复制");
     }
   };
-  el("useId").onclick = () => { issuer.value = state.boundId; };
-  el("forget").onclick = () => show("forgetWarning", true);
+  el("forget").onclick = () => {
+    saved(false);
+    show("forgetWarning", true);
+    el("cancelForget").focus();
+  };
   el("cancelForget").onclick = () => show("forgetWarning", false);
   el("confirmForget").onclick = () => {
     show("forgetWarning", false);
+    issuer.value = "";
     send("forget", { confirm: true });
   };
 
@@ -145,20 +254,13 @@
 
   function renderLogin(page, mobile) {
     if (page === "offline") {
-      if (firstSnapshot || (state.savedAddress && !state.message && !pairing)) {
-        issuer.value = state.savedAddress || (mobile ? "" : "route://localhost:8788");
-      } else if (!state.savedAddress && !state.devicePublic && !state.message &&
-                 issuer.value.startsWith("route://id/")) {
-        issuer.value = "";
-      }
-      firstSnapshot = false;
       if (pairing) el("setup").dataset.phase = "pairing";
       show("scanCode", mobile);
-      show("forget", Boolean(state.savedAddress || state.devicePublic));
-      show("useId", Boolean(state.boundId && state.savedAddress !== state.boundId));
+      show("recent", Boolean(state.savedAddress || state.boundId || state.devicePublic));
+      suggestion("useSaved", state.savedAddress);
+      suggestion("useId", state.savedAddress !== state.boundId && state.boundId);
       el("devicePublic").value = state.devicePublic || "";
       el("copyPublic").disabled = !state.devicePublic;
-      text("showPairing", state.devicePublic ? "查看公钥与配对" : "设备配对");
     } else if (page === "login") {
       text("progress", state.message || "正在连接 Reign");
     } else if (page === "trust" || page === "review" || page === "credentials") {
@@ -252,6 +354,12 @@
       resetViewer();
     }
     state = next;
+    if (state.phase !== "offline") {
+      closeSearch();
+      saved(false);
+      show("forgetWarning", false);
+    }
+    if (state.phase === "idle") issuer.value = "";
     show("setup", !viewing());
     show("viewer", viewing());
     el("setup").dataset.phase = page;
@@ -281,8 +389,6 @@
     }
     const mobile = ["iOS", "Android"].includes(state.platform);
     renderLogin(page, mobile);
-    el("localIcon").setAttribute("href", mobile ? "#phone" : "#screen");
-    text("localName", state.platform || "本机");
     show("broadcast", state.platform === "iOS");
     show("account", page === "idle");
     text("accountName", state.user ? state.user + " · " + state.issuer : "");
@@ -512,6 +618,7 @@
   window.remoteEvent = message => {
     switch (message.type) {
       case "state": render(message); break;
+      case "lan": searchResults(message); break;
       case "frame": draw(message.jpeg); break;
       case "notice": notice(message.message); break;
     }
