@@ -6,8 +6,10 @@ use std::{collections::HashSet, net::Ipv4Addr, time::Duration};
 use tokio::{task::JoinSet, time::timeout};
 
 const LIMIT: usize = 12;
-const WINDOW: usize = 24;
-const WAIT: Duration = Duration::from_millis(480);
+const WINDOW: usize = 32;
+// Leave room for the second TLS flight. A healthy mobile connection can
+// take more than 500 ms even when the server answers immediately.
+const WAIT: Duration = Duration::from_millis(1250);
 
 #[cfg(unix)]
 fn interfaces() -> impl Iterator<Item = (Ipv4Addr, u8)> {
@@ -152,7 +154,7 @@ pub async fn discover(found: impl FnMut(String)) -> SearchEnd {
     let urls = local
         .into_iter()
         .map(|ip| format!("route://{ip}:{DEFAULT_PORT}"));
-    let end = timeout(Duration::from_secs(12), find(urls, found))
+    let end = timeout(Duration::from_secs(21), find(urls, found))
         .await
         .unwrap_or(SearchEnd::TimedOut);
     if no_lan && end == SearchEnd::Complete {
@@ -258,5 +260,24 @@ mod tests {
         let end = find([address.clone()], |hit| hits.push(hit)).await;
         assert_eq!(end, SearchEnd::Complete);
         assert_eq!(hits, [address]);
+
+        // Relay only this disposable loopback listener. A delayed TLS
+        // response previously made a reachable Android server disappear.
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slow = format!("route://{}", proxy.local_addr().unwrap());
+        let relay = tokio::spawn(async move {
+            let (mut incoming, _) = proxy.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let mut upstream = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+                .await
+                .unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut incoming, &mut upstream).await;
+        });
+        hits.clear();
+        let end = find([slow.clone()], |hit| hits.push(hit)).await;
+        assert_eq!(end, SearchEnd::Complete);
+        assert_eq!(hits, [slow]);
+        relay.abort();
+        let _ = relay.await;
     }
 }

@@ -22,6 +22,7 @@ def run(tmp, lab, library, packaged):
     reign.configure_host(tmp, reign.REIGN, control)
     env = {k: v for k, v in lab.process_env.items() if not k.startswith("ROUTE_")}
     env.update(
+        REIGN_GITHUB_CATALOG="0",
         REIGN_DATABASE_URL=lab.url(),
         REIGN_BIND=f"127.0.0.1:{control}",
         REIGN_PUBLISHERS=key,

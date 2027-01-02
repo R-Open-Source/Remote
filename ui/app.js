@@ -106,7 +106,7 @@
         send("cancelLan", { request });
         searchResults({ request, addresses: [], done: true, message: "搜索超时，请检查本地网络权限。" });
       }
-    }, 15000);
+    }, 24000);
     send("discoverLan", { request });
   }
   function searchResults(event) {

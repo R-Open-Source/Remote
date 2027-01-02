@@ -221,7 +221,11 @@ def disposable(tmp, publisher, private=False, older=None):
         configure_host(tmp, REIGN, port)
         password = secrets.token_urlsafe(24)
         env = {k: v for k, v in lab.process_env.items() if not k.startswith("ROUTE_")}
-        env.update(REIGN_SERVICE_BIND="127.0.0.1:0", REIGN_PUBLISHERS=publisher)
+        env.update(
+            REIGN_SERVICE_BIND="127.0.0.1:0",
+            REIGN_PUBLISHERS=publisher,
+            REIGN_GITHUB_CATALOG="0",
+        )
         portal.configure(env, port)
         migrated = migrate(tmp, env, lab, port, password, older) if older else None
         env["REIGN_DATABASE_URL"] = lab.url()
