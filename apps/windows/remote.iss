@@ -16,8 +16,13 @@ VersionInfoProductTextVersion={#ProductVersion}
 VersionInfoDescription=Remote Setup
 SetupIconFile=Remote.ico
 UninstallDisplayIcon={app}\Remote.exe
-; Resolve the previous app by its executable too, ignoring stale uninstall records.
+; Only a verified previous app may bypass Inno's existing-directory warning.
+#if VER >= EncodeVer(6, 7, 0)
+UsePreviousAppDir=VerifiedPreviousRemote
+#else
 UsePreviousAppDir=no
+#endif
+DirExistsWarning=auto
 AppendDefaultDirName=no
 DefaultDirName={code:RemoteInstallDir}
 DefaultGroupName=Remote
@@ -55,6 +60,9 @@ Filename: "{app}\Remote.exe"; Description: "{cm:LaunchProgram,Remote}"; Flags: p
 const
   UninstallPath = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\R-Open-Source.';
 
+var
+  BrowseClick, NextClick: TNotifyEvent;
+
 function InstalledDir(const Product: String): String;
 var
   Key, Folder: String;
@@ -69,6 +77,19 @@ begin
      FileExists(AddBackslash(Folder) + Product + '.exe') then
     Result := Folder;
 end;
+
+#if VER >= EncodeVer(6, 7, 0)
+function VerifiedPreviousRemote: Boolean;
+var
+  Folder, Previous: String;
+begin
+  Result := False;
+  Folder := InstalledDir('Remote');
+  if Folder = '' then Exit;
+  if RegQueryStringValue(HKCU, UninstallPath + 'Remote_is1', 'Inno Setup: App Path', Previous) then
+    Result := CompareText(RemoveBackslashUnlessRoot(Previous), Folder) = 0;
+end;
+#endif
 
 function SharedRoot(const Product: String): String;
 var
@@ -106,13 +127,14 @@ begin
   Result := Shared + '\Remote';
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
+procedure ResolveDestination;
 var
   Folder, Parent: String;
 begin
-  Result := True;
-  if CurPageID <> wpSelectDir then Exit;
-  Folder := RemoveBackslashUnlessRoot(WizardDirValue);
+  Folder := Trim(WizardForm.DirEdit.Text);
+  if Folder = '' then Exit;
+  StringChangeEx(Folder, '/', '\', True);
+  Folder := RemoveBackslashUnlessRoot(Folder);
   if CompareText(Folder, RemoteInstallDir('')) = 0 then Exit;
   { Browse may select the suite, the product, or a parent directory. }
   if CompareText(ExtractFileName(Folder), 'Remote') = 0 then
@@ -125,4 +147,27 @@ begin
   if CompareText(ExtractFileName(Folder), 'ROpenSource') <> 0 then
     Folder := AddBackslash(Folder) + 'ROpenSource';
   WizardForm.DirEdit.Text := AddBackslash(Folder) + 'Remote';
+end;
+
+procedure BrowseDestination(Sender: TObject);
+begin
+  BrowseClick(Sender);
+  ResolveDestination;
+end;
+
+procedure ContinueSetup(Sender: TObject);
+begin
+  { Inno checks the directory BEFORE dispatching the script NextButtonClick
+    event. Resolve typed paths before calling the native button handler. }
+  if WizardForm.CurPageID = wpSelectDir then ResolveDestination;
+  NextClick(Sender);
+end;
+
+procedure InitializeWizard;
+begin
+  BrowseClick := WizardForm.DirBrowseButton.OnClick;
+  WizardForm.DirBrowseButton.OnClick := @BrowseDestination;
+  NextClick := WizardForm.NextButton.OnClick;
+  WizardForm.NextButton.OnClick := @ContinueSetup;
+  ResolveDestination;
 end;

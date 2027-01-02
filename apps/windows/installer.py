@@ -198,6 +198,22 @@ def check_install(setup, payload, version, work):
     install(app, "en", smoke=True)
     uninstall(app)
 
+    # The selected parent exists. Only the Remote child should receive files.
+    parent = work / "Software"
+    suite = parent / "ROpenSource"
+    custom = suite / "Remote"
+    sibling = suite / "Rime"
+    sibling.mkdir(parents=True)
+    for selected in (parent, suite, sibling, custom):
+        install(custom, extra=("/DIR=" + str(selected),))
+        (custom / "unrelated-user-file.txt").write_text("keep")
+        require(
+            all(not (p / "Remote.exe").exists() for p in (parent, suite, sibling)),
+            "Installed into a parent or sibling folder",
+        )
+        uninstall(custom)
+        print("PASS custom directory", selected.name, "resolves to ROpenSource/Remote")
+
     # This is the last signed-off preview at the pre-ROpenSource location.
     # Verify the exact public artifact before running it on the disposable VM.
     prev = work / "previous-setup.exe"
