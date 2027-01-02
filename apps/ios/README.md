@@ -1,13 +1,13 @@
 # Remote for iPhone 和 iPad
 
-[下载待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-iOS-arm64-unsigned.ipa) · [下载设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-iOS-arm64-unsigned.zip)。两种文件都包含 Remote 和 Broadcast 扩展。真机安装前须为两者签名并配置共享的 App Group，详见[构建和签名](#构建和签名)。
+[下载待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.ipa) · [下载设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.zip)。两种文件都包含 Remote 和 Broadcast 扩展。真机安装前须为两者签名并配置共享的 App Group，详见[构建和签名](#构建和签名)。
 
-支持 iOS / iPadOS 17 及以上。登录页支持扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
+支持 iOS / iPadOS 17 及以上。登录页支持搜索局域网、扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
 
 - **作为主控端**，可查看对端画面，在对方允许后使用触摸、键盘和文本输入。目标桌面已安装 Rift 且允许打开终端时，可点「Rift」。
 - **作为共享端**，对方只能查看。Remote 不会在 iOS 注入系统按键或触摸，不转发相机或麦克风。请先隐藏通知及敏感内容，系统可能遮蔽受保护画面。
 
-点「扫描连接码」时主应用才申请相机权限。拒绝后可用「从图片识别」或粘贴完整链接。系统照片选择器只提供用户选择的图片，二维码由本机 Vision 识别。请核对目标和指纹后再继续。广播扩展不使用相机。
+点地址栏右侧的扫码图标时主应用才申请相机权限。拒绝后可用「从图片识别」或粘贴完整链接。系统照片选择器只提供用户选择的图片，二维码由本机 Vision 识别。请核对目标和指纹后再继续。广播扩展不使用相机。
 
 ## 在 iPhone 上共享
 

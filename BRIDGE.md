@@ -12,6 +12,8 @@
 | --- | --- |
 | `ready` | 请求当前状态快照 |
 | `deviceKey` | 仅未登录时生成或读取本机公钥，私钥不返回页面 |
+| `discoverLan` | 仅未登录时由用户发起，传正整数 `request`。只允许该字段和命令名，页面不得指定目标、端口或网段 |
+| `cancelLan` | 传同一个 `request` 停止搜索。进入其他操作或退出应用也会停止搜索 |
 | `scan` | 仅移动端在 `offline` 接收，打开本机扫码或系统图片选择器。原生端直接将识别结果交给 Rust 的 `link` 命令 |
 | `link` | 传 `value`，最多 2300 字节的完整链接。保留片段，由 SDK 解析。禁止截断、调用系统导航或在确认前联网 |
 | `confirmLink` | 仅在 `review` 状态，用户核对来源、目标和指纹后传当前 `attempt`。验证失败即停止 |
@@ -28,6 +30,7 @@ event 是 {kind:"pointer",action:"move"|"down"|"up",x:0..1,y:0..1,button:0|2} �
 
 ## Rust → 页面
 
+- `{type:"lan",request,addresses,done,message}` 表示同一搜索请求的地址列表快照，仅当前弹窗接收。结果仅在内存中暂存，点选后填入输入框。用户主动继续后才走原有登录和指纹核对流程。地址栏初始为空，已保存的地址从下拉菜单选取。
 - {type:"state",phase,platform,issuer,user,code,peer,role,fingerprint,control,rift,path,stun,serverProbe,message} 全量快照，除了 control、rift、serverProbe 布尔型以外均为字符串，空字段为空串。phase 是 offline（显示登录）、login（正在连接或提交）、review（确认连接码来源和目标）、trust（核对服务器）、credentials（显示权限并登录）、idle（已登录可选共享或连接）、waiting（role 为 host 展示code等待或 viewer 正在加入）、verify（显示对端 peer 如 macOS 和双方一致 fingerprint，两边核对后 approve，主机选择授权）、connecting（已确认等待或正在建立）、live（主机或查看端）。platform 为本机平台，role 为 host/viewer 或空，user 为账号名，rift 在 verify 时表示主机已装，在 live 表示可直接打开，control 在 verify 时表示对端可被控或本机可被控，在 live 时为实际权限，path 显示实际路径，如 `P2P · QUIC`、`P2P · QUIC · 反向`、`P2P · QUIC · UDP 打洞`、`P2P · TCP`、`P2P · TCP · 反向` 或 `Relay`。stun 是 Reign 管理员配置的可选地址，默认空字符串。serverProbe 为真表示本次协商支持使用 Remote Server 的映射查询。在 verify 时向双方说明所选服务可见本机 IP 和 UDP 端口，界面不得自行发起探测。message 为当下状态提示或失败详情。更新时勿重置已编辑的输入。iOS 被控仅可观看。
 - `offline` 另有 `savedAddress`、`boundId` 和 `devicePublic`。在登录状态中 `issuer` 显示 Route 入口，用户分区由 Reign 的可信上下文确定。
 - `review` 带有 `attempt`、`linkKind`（`direct` 或 `device`）、`issuer` 和 `serverPin`。只显示地址或永久 ID 和对应的指纹，禁止回传原始链接和解密后的设备地址。

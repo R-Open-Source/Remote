@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要 [Reign 0.5.1-pre.2 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.1-pre.2)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
+需要 [Reign 0.5.2-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.2-pre.1)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -9,6 +9,7 @@ cargo build --locked -p remote-server
 cargo build --locked -p remote-core --lib
 cargo build --locked -p remote-core --example probe
 python3 -B tests/postgres.py
+python3 -B tests/lan.py
 python3 -B tests/directory_move.py
 python3 -B tests/links.py
 python3 -B tests/reign.py --with-bridge
@@ -39,9 +40,13 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 
 要验证已经下载到本机的签名包，可运行 `python3 -B tests/reign.py --package-dir dist --with-bridge`。该模式直接从指定目录加载发布者公钥和与测试机架构匹配的受管服务包，在临时 Reign 中实际运行。仅对自己构建并信任的包使用。默认模式仍使用临时密钥自行打包。
 
+### 验证局域网发现
+
+`tests/lan.py` 使用隔离的回环监听器，验证直接发现与额外延迟 600 毫秒的握手。验证搜索没有产生账号授权，错误指纹被拒绝，独立核对后可以登录并撤销。使用 `--package-dir dist` 可直接验证已签名的包。界面用 `node ui/tests/flow.cjs` 检查空输入、重试、取消、迟到的结果、地址选取、已保存的连接和扫码。
+
 ### 验证 v3 原地更新
 
-分别放置 0.3.0-pre.1 和当前版本的签名包，每个目录都要包含此前核验的 `publisher.pub`。在同一个临时 Reign 中先安装旧包并修改并发设置，再更新服务。检查安装权限提示、旧授权撤销、个人空间与配置保留，并在未填 STUN 地址的情况下验证打洞和中继。
+分别放置 0.3.0-pre.1 或 0.3.0-pre.2 和当前版本的签名包，每个目录都要包含此前核验的 `publisher.pub`。在同一个临时 Reign 中先安装旧包并修改并发设置，再更新服务。检查安装权限提示、权限有变时的撤权和权限相同时的授权保留、个人空间与配置保留，并在未填 STUN 地址的情况下验证打洞和中继。
 
 ```sh
 python3 -B tests/reign.py --portal --nat --update-from target/previous --package-dir dist
@@ -63,6 +68,18 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 两个发行目录都需要同一可信发布者的 `publisher.pub` 及对应平台的包。追加 `--from-v1 /path/to/remote-server-0.1.1-linux-amd64.reign` 可以从 v1 开始，按实际架构替换文件名。脚本在旧宿主上升级到 v2，配置策略并产生一条真实失败记录。停机后用新版迁移脚本导出原卷，执行 `import-legacy` 到新库，确认旧包被拒、原授权失效、个人空间和计数保留、旧行全部消费，再复测新服务。请勿指向真实部署目录。
 
 签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
+
+## 0.3.0-pre.3 预发布验收
+
+[构建源码](https://github.com/R-Open-Source/Remote/commit/789ed0616ae3324f8fa8137a86914a8874463e80)使用 Reign 0.5.2-pre.1 SDK。Reign 0.5.1-pre.2 和 Remote Server 0.3.0-pre.2 也通过了隔离环境中的发现、首次指纹核对、登录与退出测试。
+
+- Rust 工作区的 43 项常规测试全部通过。另在隔离环境运行 3 项依赖 PostgreSQL、Rift 和真实 Reign 的测试。两个独立进程保持 P2P 连接超过 15 分钟，双方各续期一次，旧令牌到期后仍能接收画面，退出后授权归零。
+- Chromium 和 WebKit 覆盖桌面与手机布局、空地址框、手动选择历史连接、扫描与配对入口、取消、重试、迟到的搜索结果和登录权限。
+- Android 15 ARM64 模拟器从上版覆盖安装。[登录页](../docs/screenshots/android.png)初始为空。使用默认 Route 端口与隔离的虚拟网络，[查找到测试 Reign](../docs/screenshots/lan-android.png)。搜索和选中地址后账号授权数仍为零，输入独立核对的指纹并登录后产生一份授权，退出后授权归零。模拟器重启后地址框仍为空，可在[下拉菜单](../docs/screenshots/saved-android.png)选回连接。取消清除后仍能选回，确认清除后重启应用不再显示该连接。
+- [iOS 设备包与模拟器](https://github.com/R-Open-Source/Remote/actions/runs/53322935174/job/165135657999)使用 Xcode 16.4。主应用和广播扩展均为 ARM64，待签名 IPA 和设备 ZIP 内的文件逐项一致。在 iOS 18.5 的 iPhone 16 Pro 模拟器确认[登录页](../docs/screenshots/phone.png)、扫码入口和原生核心加载成功。
+- [Windows x64](https://github.com/R-Open-Source/Remote/actions/runs/53320926240/job/165129282671) 验证中英文安装、启动、重装和卸载。使用上一版公开安装包实测默认目录和自选目录原地升级，分别模拟 Rime、Rift 的安装记录和现有程序，核对共用上级目录、单份安装和保留用户文件。
+- [macOS Apple Silicon](https://github.com/R-Open-Source/Remote/actions/runs/53324406758/job/165140315857) 使用相同的产品源码和[增加备用构建机选项的工作流](https://github.com/R-Open-Source/Remote/commit/84f8e2512a00f6ace70ce6437254f99efd3cc178)，用系统安装器实测全新安装、重装及从上一版公开 PKG 升级。核对安装位置、程序内容和应用签名，启动离线页面并与 Rust 核心通信。
+- [Linux amd64](https://github.com/R-Open-Source/Remote/actions/runs/53320926240/job/165129282648) 和 [Linux arm64](https://github.com/R-Open-Source/Remote/actions/runs/53320926240/job/165129282606) 分别通过慢响应测试和 47 项联调检查。另在 Mac 上验证 PostgreSQL、Rift、二维码、授权、打洞、中继和恢复。移动端使用模拟器，未在手机真机上验证网络、录屏或摄像头。
 
 ## 0.3.0-pre.2 预发布验收
 
@@ -93,7 +110,7 @@ Android 15 ARM64 模拟器从上一版 APK 覆盖安装，版本号从 5 升到 
 [Windows x64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564240)、[Linux amd64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564291) 和 [Linux arm64](https://github.com/R-Open-Source/Remote/actions/runs/52924288958/job/163851564357) 使用 [752a391](https://github.com/R-Open-Source/Remote/commit/752a391272481b8bafd4a26959375d923750fed4) 和 [Reign v0.5.1-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.1)。两个 Linux 架构分别用临时密钥验证静态程序的全新安装和分步迁移，各通过 38 项联调检查。签名前核对了程序与构建记录的摘要，签名后解包确认程序逐字节一致。
 
 - macOS 的同一份签名服务包在 Reign 0.5.1-pre.1 和 0.5.0-pre.3 均通过安装、账号隔离、原生登录、设备配对、管理员策略、审计与恢复检查。二维码由 0.5.1 签发。
-- [Xcode 16.4 和 iOS 18.5](https://github.com/R-Open-Source/Remote/actions/runs/52925679902)、[Xcode 26.6 和 iOS 26.5](https://github.com/R-Open-Source/Remote/actions/runs/52926019149) 都通过了原生桥接、扫码入口和登录按钮的冷启动检查。[模拟器截图](../docs/screenshots/phone.png)和预发布设备包来自后一次构建。主应用与广播扩展均为 arm64，最低系统版本为 iOS 17。
+- [Xcode 16.4 和 iOS 18.5](https://github.com/R-Open-Source/Remote/actions/runs/52925679902)、[Xcode 26.6 和 iOS 26.5](https://github.com/R-Open-Source/Remote/actions/runs/52926019149) 都通过了原生桥接、扫码入口和登录按钮的冷启动检查。该版本的模拟器截图和预发布设备包来自后一次构建。主应用与广播扩展均为 arm64，最低系统版本为 iOS 17。
 - 在 Android 15 模拟器中，通过系统文件选择器和模拟后置摄像头分别识别 Reign 的通用码与设备专属码。摄像头使用本地展示的临时二维码，未访问物理摄像头。登录前核对地址或入口 ID 和指纹，使用专属码完成登录、退出，应用重启后通过同一 ID 再次进入授权页。拒绝相机权限时仍能选择图片。iOS 端的 Vision 图片解码代码在 Mac 上处理这两类 PNG，并将识别结果交给真实原生核心。
 - 在 Reign 0.4 的独立卷上安装旧服务，产生真实的共享码错误记录和管理员配置。用新版导出工具和 `import-legacy` 迁到 PostgreSQL，验证原个人空间、记录及配置保留，旧授权失效，v3 接管后没有待处理旧行。另测 257 行跨批迁移，一条错误行会使整批回滚。
 - 在 Android 15 ARM64 模拟器上从 0.2.0-pre.2 覆盖安装。Android 通过 TCP 端口转发直连本机测试 Reign，Mac 上的 Remote 核心通过独立设备配对的永久 ID 登录。核对两端指纹并在模拟器中只允许观看，系统批准录屏后，[Mac 收到实际共享画面](../docs/screenshots/reign-v3-android.jpg)，选中的路径为反向 QUIC。远程主页操作被拒绝，在模拟器本地切换画面后接收端可以看到变化。测试使用隔离账号和模拟器，未采集个人电脑桌面。

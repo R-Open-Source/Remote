@@ -1,12 +1,14 @@
 # Remote Android
 
-[下载 Remote-Android-arm64.apk](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Android-arm64.apk) · [查看 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/SHA256SUMS)。此预发布包使用调试签名，覆盖安装需要与原应用相同的签名。
+[下载 Remote-Online-android-aarch64.apk](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-android-aarch64.apk) · [查看 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS)。此预发布包使用调试签名，覆盖安装需要与原应用相同的签名。
 
 支持 Android 11 及以上的 arm64-v8a 设备。主控端可连接到同一 Reign 账号已授权的设备，并在目标端允许时请求打开 Rift。被控端可以只共享画面，也可以逐次允许手势和文字操作。
 
 ## 扫码和登录
 
-点「扫描连接码」时才会请求相机权限。无法使用相机时，可选择「从图片识别」或返回登录页粘贴完整链接。应用通过系统选择器读取你选中的本地图片，用 ZXing 在本机识别。通用码用于直连，设备专属码需要先将本机公钥交给管理员签发。核对来源、目标和指纹后仍需登录账号。
+点「搜索局域网」可查找同一 Wi-Fi 下的 Reign。选择结果后点「继续」，再核对指纹。
+
+点地址栏右侧的扫码图标时才会请求相机权限。无法使用相机时，可选择「从图片识别」或返回登录页粘贴完整链接。应用通过系统选择器读取你选中的本地图片，用 ZXing 在本机识别。通用码用于直连，设备专属码需要先将本机公钥交给管理员签发。核对来源、目标和指纹后仍需登录账号。
 
 ## 本机共享
 
@@ -26,7 +28,7 @@ rustup target add aarch64-linux-android
 ./apps/android/build.sh
 ~~~
 
-脚本接受 `ANDROID_HOME`、`ANDROID_NDK_HOME` 和 `GRADLE`（Gradle 可执行文件路径）。使用本地完整缓存时可设置 `REMOTE_OFFLINE=1`。构建会检查动态库导出、共享页面文件、APK 签名与 16 KiB 对齐，并运行 JVM 单元测试。产物是使用开发机调试签名的 `dist/Remote-Android-arm64.apk`。应用没有自启动或无人值守模式。
+脚本接受 `ANDROID_HOME`、`ANDROID_NDK_HOME` 和 `GRADLE`（Gradle 可执行文件路径）。使用本地完整缓存时可设置 `REMOTE_OFFLINE=1`。构建会检查动态库导出、共享页面文件、APK 签名与 16 KiB 对齐，并运行 JVM 单元测试。产物是使用开发机调试签名的 `dist/Remote-Online-android-aarch64.apk`。应用没有自启动或无人值守模式。
 
 ## 设备验收
 

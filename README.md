@@ -6,47 +6,55 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 
 ![Remote 桌面端登录界面](docs/screenshots/desktop.png)
 
-## 0.3.0-pre.2 预发布版
+## 0.3.0-pre.3 预发布版
 
-升级到 [Reign v0.5.1-pre.2](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.2) 后，在服务中心更新 Remote Server，再更新两端客户端并重新登录。**UDP 打洞默认使用 Remote Server，无需另配 STUN。**
+**登录页支持[搜索局域网](#搜索局域网)。** 原有 Remote 0.3.0-pre.2 服务端可继续使用。UDP 打洞无需另配 STUN。
 
-手机可扫码或从图片识别，四端都能粘贴完整的 Reign 连接链接。也可单独核对 Route 地址和指纹，或使用在线目录管理的永久 ID。账号登录和权限确认都在 Remote 内完成，无需在用户设备上运行 Portal。v3 服务包使用 Reign 分配的 PostgreSQL 数据库。[图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-icons.zip)可独立下载。
+手机可扫码或从图片识别，四端都能粘贴完整的 Reign 连接链接。也可单独核对 Route 地址和指纹，或使用在线目录管理的永久 ID。账号登录和权限确认都在 Remote 内完成，无需在用户设备上运行 Portal。v3 服务包使用 Reign 分配的 PostgreSQL 数据库。[图标资源包](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-icons.zip)可独立下载。
 
 **仍在用 Reign 0.4 的管理员请先阅读[离线升级步骤](server/PACKAGING.md#从旧版升级)。** 旧卷需要单独导出和导入。Remote 0.1.1 请先在旧宿主上升级到 0.2.0-pre.2。
 
 | 设备 | 作为主控端 | 作为被控端 | 客户端 |
 | --- | --- | --- | --- |
-| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装包 PKG](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.pkg) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.zip) · [构建](apps/macos/README.md) |
-| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Windows-x64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Windows-x64.zip) · [构建](apps/windows/README.md) |
-| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-Android-arm64.apk) · [构建](apps/android/README.md) |
-| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-iOS-arm64-unsigned.ipa) · [签名与构建](apps/ios/README.md) |
+| macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装包 PKG](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.pkg) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.zip) · [构建](apps/macos/README.md) |
+| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64.zip) · [构建](apps/windows/README.md) |
+| Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-android-aarch64.apk) · [构建](apps/android/README.md) |
+| iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.ipa) · [签名与构建](apps/ios/README.md) |
 
-Windows 安装向导按当前用户安装，尚无 Authenticode 签名。macOS 安装包将 Remote 放入「应用程序」，应用使用本地签名，PKG 未签名且未经公证。
+Windows 新安装默认放在 `%LOCALAPPDATA%\Programs\ROpenSource\Remote`，优先复用 Rime 或 Rift 已有的 `ROpenSource` 目录。macOS 新安装位于 `/Applications/ROpenSource/Remote.app`。两个系统都会先检查旧版 Remote 并原地更新。Windows 安装向导未做 Authenticode 签名，macOS 应用为本地签名，PKG 未签名、未经公证。
 
 iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。IPA 含主应用与广播扩展，两者都需要开发者签名和同一个 App Group，不能直接安装。iOS 17–26 使用 ReplayKit 广播扩展。源码另有 iOS 27 的 ScreenCaptureKit 分支，需使用 iOS 27 SDK 和 Swift 6.4 或更新版本重新构建。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
 ## 在 Reign 后台安装或更新
 
-1. 部署 [Reign v0.5.1-pre.2](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.1-pre.2)，配置 PostgreSQL 17 或 18。新实例先按[首次设置](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/deployment.md#首次启动)创建管理员。Remote 固定使用该标签的 `reign-client` 和 `reign-service`，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
-2. 核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/remote-server-0.3.0-pre.2-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/remote-server-0.3.0-pre.2-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/remote-server-0.3.0-pre.2-macos-arm64.reign)。
-3. 核对 Remote、版本、发布者和权限。新增的 `udp.observe` 仅在需要打洞时读取这次 QUIC 请求的来源 IP 和 UDP 端口。确认后批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
+1. 部署 [Reign v0.5.2-pre.1](https://github.com/R-Open-Source/Reign/releases/tag/v0.5.2-pre.1)，配置 PostgreSQL 17 或 18。新实例先按[首次设置](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/deployment.md#首次启动)创建管理员。本版服务包最低要求 Reign 0.5.1-pre.2。Remote 使用 0.5.2-pre.1 的 `reign-client` 和 `reign-service`，遵循[统一接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/integration.md)。Remote 不依赖 S3，其他服务对 S3 的要求按各自清单执行。
+2. Reign 0.5.2-pre.1 在服务中心支持 [GitHub 自动发现](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/services.md#github-自动发现)，可直接选择 Remote。使用旧宿主或离线导入时，核对 [发布者公钥](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/publisher.pub)，确认与下方值相同，再将该公钥加入 Reign 的 `publishers`，保留已有发布者。重启 Reign 后，在「服务中心」导入对应 Reign 进程所在系统的签名包。Docker 容器使用 Linux 包。选择 [Linux AMD64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/remote-server-0.3.0-pre.3-linux-amd64.reign)、[Linux ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/remote-server-0.3.0-pre.3-linux-arm64.reign) 或 [原生 macOS ARM64](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/remote-server-0.3.0-pre.3-macos-arm64.reign)。
+3. 核对 Remote、版本、发布者和权限。`udp.observe` 仅在需要打洞时读取这次 QUIC 请求的来源 IP 和 UDP 端口。确认后批准安装或更新。状态变为「运行中」后，桌面和移动 OAuth 客户端会自动注册。无需为 Remote 再开业务端口。后续更新需沿用同一个发布密钥。服务器只需公钥。
 
-升级、重启或恢复会结束当前共享，请在空闲时操作。从 0.3.0-pre.1 更新会保留个人空间和设置，因操作权限有变，两端需要重新登录。旧卷迁移和恢复也会使旧授权失效。配置、日志、审计、备份和恢复见[服务管理](server/README.md)。
+升级、重启或恢复会结束当前共享，请在空闲时操作。从 0.3.0-pre.2 原地更新保留个人空间、配置和已有授权。从 0.3.0-pre.1 更新因权限变更需重新登录。旧卷迁移和恢复也会使旧授权失效。配置、日志、审计、备份和恢复见[服务管理](server/README.md)。
 
-Remote 0.3.0-pre.2 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
+Remote 0.3.0-pre.3 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
 
 ## 登录与授权
 
+### 搜索局域网
+
+地址栏默认留空。点「搜索局域网」，在[搜索结果](docs/screenshots/lan-android.png)中选一台服务器，核对地址后点「继续」。首次连接时向管理员单独获取并核对完整指纹。已保存的地址和永久 ID 可从输入框右侧的[下拉菜单](docs/screenshots/saved-android.png)选择。
+
+- 搜索由你主动发起，仅检查本机所在的私有 IPv4 Wi-Fi 或有线网段，使用 Reign 默认的 8788/TCP。桌面端也会检查本机。最多检查两个网络，每个网络最多覆盖当前地址所在的 /24，实际子网更小时只检查该子网。
+- 搜索只读取候选证书，不登录、不保存服务器或发送账号信息。选中地址也不会自动信任服务器。关闭弹窗即可停止。
+- 首次使用时若系统提示，请允许本地网络访问。跨网段、IPv6、自定义端口或禁止设备互访的访客网络可能搜索不到。可手动填写可达地址，或使用管理员提供的连接链接。
+
 ### 扫码或粘贴链接
 
-管理员在 Reign 0.5.1 的「连接客户端」保存手机或电脑实际能访问的公网或内网 Route 地址，选择网络后生成连接码。也可以使用下方的手动方式连接。
+管理员在 Reign 后台的「连接客户端」保存手机或电脑实际能访问的公网或内网 Route 地址，选择网络后生成连接码。也可以使用下方的手动方式连接。
 
 | 连接码 | 何时使用 | 在 Remote 中核对 |
 | --- | --- | --- |
 | 通用码 | 管理员可直接分享同一服务器地址 | Route 地址和根证书 SHA-256 指纹 |
 | 设备专属码 | 在「设备配对」中复制本机公钥，管理员核对后单独签发。只有对应设备可解出目标地址 | 永久入口 ID 和配对指纹 |
 
-1. 在 Android 或 iOS 点「扫描连接码」，对准二维码或点「从图片识别」。相机权限可选。四端都可以在登录页粘贴完整的 `route://…#…` 链接，保留 `#` 后的全部内容，再选择「连接 Reign」。
+1. 在 Android 或 iOS 点地址框右侧的扫码图标，对准二维码或点「从图片识别」。相机权限可选。四端都可以在登录页粘贴完整的 `route://…#…` 链接，保留 `#` 后的全部内容，再选择「继续」。
 2. 确认链接来自可信管理页或已核实的管理员，[检查目标与指纹](docs/screenshots/connection-review.png)，选择「信任并继续」。来源不明时请取消，另行向管理员核实。Remote 在本机解析链接，确认前不连接目标服务器。无效链接会被拒绝。
 3. 核对应用名称与权限，再登录并授权。连接码只用来配置服务器。发起远控仍需同一账号、一次性共享码和双方确认。
 
@@ -68,25 +76,25 @@ docker compose exec -T reign /reign route-invite --offline --device-public "$DEV
    docker compose exec -T reign /reign route-info --address 192.168.1.50:8788
    ```
 
-2. 在 Remote 输入 `route://192.168.1.50:8788` 并选择「连接 Reign」。首次连接会显示服务器根证书指纹。输入管理员提供的 64 位指纹，核对成功后才会出现账号和密码输入框。已保存的服务器证书不匹配时登录会停止。手机上的 `localhost` 指手机本身。
+2. 在 Remote 输入 `route://192.168.1.50:8788` 并选择「继续」。首次连接会显示服务器根证书指纹。输入管理员提供的 64 位指纹，核对成功后才会出现账号和密码输入框。已保存的服务器证书不匹配时登录会停止。手机上的 `localhost` 指手机本身。
 3. 核对应用名称和权限，在两端分别输入同一账号并选择「登录并授权」。Remote 经 Route 使用一次性票据和 PKCE 获取授权。账号密码只交给指定 Reign。权限包括 `profile`、`offline_access` 和 `remote:connect`，分别用于核对账号、会话续期、配对与中继。登录后仍需逐次核对两台设备的会话指纹。
 
 ### 使用永久 ID 和在线目录
 
-1. 在 Remote 选择「设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
+1. 在 Remote 选择「设备配对」，将本机公钥交给管理员。每台设备单独配对。管理员核对公钥后，在已开启[在线可信目录](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/deployment.md#在线可信目录)的宿主执行下面的命令。离线签发时追加 `--offline --address route://192.168.1.50:8788`，替换为实际地址。
 
    ```sh
    docker compose exec -T reign /reign route-invite --device-public "$DEVICE_PUBLIC" --days 30 > device.route-pairing.json
    ```
 
 2. 粘贴配置文件全文，另行核对管理员提供的 `Pairing SHA-256` 配对指纹。直连时的根证书指纹不能用于配对。验证通过后仍需登录账号。之后可以使用已绑定的 `route://id/…`。
-3. 在线目录会在新连接时更新加密入口。目录不可用、设备登记被撤销、版本回退、同版本内容冲突或无法保存版本时，连接会停止。离线配置到期或地址变更时需要重新签发并导入。同一设备密钥只绑定一个入口。换信任根或换 ID 前请先核实管理员信息，再选择「清除本机配对」并重新申请配置。
+3. 在线目录会在新连接时更新加密入口。目录不可用、设备登记被撤销、版本回退、同版本内容冲突或无法保存版本时，连接会停止。离线配置到期或地址变更时需要重新签发并导入。同一设备密钥只绑定一个入口。换信任根或换 ID 前请先核实管理员信息，再从地址框的下拉菜单选择「清除本机配对」并重新申请配置。
 
-Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/native-login.md)。
+Remote 将已验证的服务器信息、配对密钥和目录版本保存在本机应用私有目录。退出账号会请求撤销本次授权，保留本机配对。清除配对会删除本机的设备密钥，服务端登记仍需管理员另行撤销。设备丢失时应同时撤销目录登记和账号授权。详见 [Reign 原生登录说明](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/native-login.md)。
 
 密码与账号令牌不会写入本机配对记录。应用重启后需要重新登录。在同一进程内可以连续发起多次远控，切换到 Relay 或打开 Rift 都不会重复发起登录。若退出时网络不可用，Remote 会提示远端撤销未确认，请在 Reign 检查授权。
 
-[Android 授权页](docs/screenshots/android-oauth.png) · [登录后的连接页](docs/screenshots/android-connected.png) · [本版反向 QUIC 只读共享](docs/screenshots/reign-v3-android.jpg)
+[Android 登录页](docs/screenshots/android.png) · [局域网搜索](docs/screenshots/lan-android.png) · [反向 QUIC 只读共享示例](docs/screenshots/reign-v3-android.jpg)
 
 ## 连接与操作
 
@@ -120,7 +128,7 @@ cargo test --locked --workspace
 ./apps/android/build.sh
 ```
 
-[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证双向 P2P、双 NAT 下的 UDP 打洞和丢包、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
+[完整联调](tests/README.md)会在临时目录安装签名包，以两个独立客户端和合成画面验证双向 P2P、双 NAT 下的 UDP 打洞和丢包、Relay、切换、只读权限、账号隔离与撤销。它不采集真实桌面。Windows 和 iOS 的原生构建入口见上表。将下载的附件与 [SHA256SUMS](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS) 放在同一目录，下载全部附件后可用 `shasum -a 256 -c SHA256SUMS` 检查。只下载单个附件时，用 `shasum -a 256 文件名` 与清单对应行比较。
 
 ## 许可
 

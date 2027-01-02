@@ -2,7 +2,7 @@
 
 [构建签名包并安装到 Reign](PACKAGING.md) · [服务清单](service.toml) · [客户端清单](clients.toml)
 
-本仓库的 `server/` 遵循 [Reign v0.5.1-pre.2 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.1-pre.2/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.1-pre.2/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
+本仓库的 `server/` 遵循 [Reign v0.5.2-pre.1 接入规范 v3](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/integration.md) 和[原生服务发布规范](https://github.com/R-Open-Source/Reign/blob/v0.5.2-pre.1/docs/services.md)，参考 [relay-lab](https://github.com/R-Open-Source/Reign/tree/v0.5.2-pre.1/examples/relay-lab)。Reign 通过标准输入一次性交付引导和受管资源。`remote-server` 使用 `reign-service` 完成配置校验、迁移、双向 TLS 注册和续租，从本机私有连接接收 Route 调用。无需额外容器、业务端口、数据库 URL 或管理员环境变量。
 
 ## 数据与配置
 

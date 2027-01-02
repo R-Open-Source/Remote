@@ -1,8 +1,8 @@
 # Remote for macOS
 
-Apple Silicon Mac 上下载 [Remote-macOS-arm64.pkg](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.pkg)，用系统安装器将应用放入 `/Applications/Remote.app`。应用为本地签名，安装包未签名且未经公证，系统可能拦截。请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/SHA256SUMS)。另有[便携版](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.2/Remote-macOS-arm64.zip)。
+Apple Silicon Mac 上下载 [Remote-Online-macos-aarch64.pkg](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.pkg)，用系统安装器将应用放入 `/Applications/ROpenSource/Remote.app`。已有匹配的 `/Applications/Remote.app` 时原地升级。应用为本地签名，安装包未签名且未经公证，系统可能拦截。请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS)。另有[便携版](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.zip)。
 
-在登录页粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
+在登录页点「搜索局域网」选择地址，或粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
 
 在 Apple Silicon Mac 上使用 Rust、Apple Command Line Tools 和 Python 3，按[构建说明](../../docs/build.md)准备 SDK。在 Remote 根目录执行以下命令。
 
