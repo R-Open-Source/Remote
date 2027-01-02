@@ -99,6 +99,8 @@ def compiler():
 def check_install(setup, payload, version, work):
     import winreg
 
+    from installer_ui import check_wizard
+
     require(
         os.getenv("GITHUB_ACTIONS") == "true"
         and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted",
@@ -178,11 +180,16 @@ def check_install(setup, payload, version, work):
     def uninstall(dest):
         marker = dest / "unrelated-user-file.txt"
         require(marker.read_text() == "keep", "Upgrade removed unrelated user data")
-        run(dest / "unins000.exe", *flags)
+        # Inno's temporary uninstaller can outlive the original process.
+        # Wait for its files to disappear before reusing the same directory.
+        (uninstaller,) = dest.glob("unins[0-9][0-9][0-9].exe")
+        run(uninstaller, *flags)
         for _ in range(120):
             if (
                 not menu.exists()
                 and not (dest / "Remote.exe").exists()
+                and not uninstaller.exists()
+                and not uninstaller.with_suffix(".dat").exists()
                 and registration() is None
             ):
                 break
@@ -204,6 +211,7 @@ def check_install(setup, payload, version, work):
     custom = suite / "Remote"
     sibling = suite / "Rime"
     sibling.mkdir(parents=True)
+    check_wizard(setup, version, parent)
     for selected in (parent, suite, sibling, custom):
         install(custom, extra=("/DIR=" + str(selected),))
         (custom / "unrelated-user-file.txt").write_text("keep")
