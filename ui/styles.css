@@ -341,8 +341,11 @@ html { color-scheme: light }
 .sheet input { margin-top:12px }
 .sheet label { margin:16px 0 0 }
 .sheet > button, .sheet form button { width:100%; margin-top:12px }
-#quickOption { display:flex; align-items:center; gap:10px; font-size:15px; cursor:pointer }
-#quickToggle { flex:none; padding:0; width:18px; height:18px; margin:0; min-height:0; accent-color:var(--blue) }
+#quickOption, #loginQuickOption { display:flex; align-items:center; gap:10px; font-size:15px; cursor:pointer }
+#panel #loginQuickOption { margin:14px 0 0; font-size:14px; font-weight:500 }
+#quickToggle, #loginQuickOption #loginQuick { flex:none; padding:0; width:18px; height:18px; margin:0; min-height:0; accent-color:var(--blue) }
+#quickVerify input { margin-top:0 }
+#quickDetails { font-size:12px; color:var(--muted); margin-bottom:10px }
 #quickStatus { margin:12px 0 0; color:var(--dim) }
 #quickRequest { width:min(438px,100% - 36px); overflow-wrap:anywhere }
 #quickRequest p { margin:10px 0 }
@@ -355,6 +358,7 @@ html { color-scheme: light }
   #quickRequest p { margin:6px 0 }
   #quickDigits { position:absolute; top:14px; right:20px; padding:6px 12px; font-size:22px }
   #quickRequest p:first-of-type { padding-right:156px }
+  #quickDetails { margin-bottom:6px }
   #quickPermissions { margin:6px 0 12px; columns:2 }
   #quickPermissions li { break-inside:avoid }
 }

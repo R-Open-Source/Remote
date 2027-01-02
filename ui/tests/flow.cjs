@@ -186,6 +186,7 @@ async function run(browser, platform, width, height) {
       { id: "remote:connect", label: "配对同一账号的设备并中继加密数据，屏幕共享和控制需被控设备确认" }],
     attempt: "b" };
   await state("credentials", consent);
+  assert(!await page.isVisible("#loginQuickOption"));
   await checkForm("credentials");
   assert.equal(await page.locator("#scopes li").count(), 3);
   await page.fill("#username", "remote");
@@ -193,6 +194,17 @@ async function run(browser, platform, width, height) {
   await click("#authorize .primary");
   assert.deepEqual(await events(), [{ type: "authenticate", attempt:"b", username:"remote", password:"demo-password" }]);
   assert.equal(await page.inputValue("#password"), "");
+  await state("credentials",{...consent, acceptsQuick:true});
+  assert.equal(await page.isVisible("#loginQuickOption"), !mobile);
+  if (!mobile) {
+    assert(!await page.isChecked("#loginQuick"));
+    await click("#loginQuickOption");
+    await page.fill("#username","remote");
+    await page.fill("#password","test-only");
+    await click("#authorize .primary");
+    assert.deepEqual(await events(),[{type:"authenticate",attempt:"b",username:"remote",password:"test-only",allowQuick:true}]);
+    assert(!await page.isChecked("#loginQuick"));
+  }
   await page.fill("#password", "do-not-retain");
   await state("offline", { savedAddress: address });
   assert.equal(await page.inputValue("#password"), "");
@@ -270,11 +282,17 @@ async function run(browser, platform, width, height) {
     assert(!await page.isChecked("#quickToggle"));
     await click("#quickOption");
     assert.deepEqual(await events(), [{type:"quickLogin",enabled:true}]);
+    await showConfig({mode:"password"});
+    assert(await page.isVisible("#quickVerify"));
+    await page.fill("#quickPassword","temporary-test");
+    await click("#quickVerify button");
+    assert.equal(await page.inputValue("#quickPassword"),"");
+    assert.deepEqual(await events(), [{type:"quickLogin",enabled:true,password:"temporary-test"}]);
     await showConfig({mode:"on"});
     assert(await page.isChecked("#quickToggle"));
     await click("#accountOptions [data-dismiss]");
     const ask = (nonce, expires = Math.floor(Date.now()/1000)+90) => showConfig({
-      mode:"on",request:{username:"Ran",name:"Rift",digits:"061239",expires,nonce,
+      mode:"on",request:{username:"Ran",name:"Rift",clientId:"rift-desktop",digits:"061239",expires,nonce,
         permissions:[["profile","读取账号资料"],["offline_access","保持登录"],["rift:connect","连接设备"],
           ["rift:sync","同步连接库"],["rift:manage","管理连接库"]].map(([id,label]) => ({id,label}))}
     });

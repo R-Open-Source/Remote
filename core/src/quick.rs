@@ -1,317 +1,247 @@
-//! Opt-in source for Rift's desktop quick-login v1. This uses the already
-//! authenticated Reign connection. It never exports an access token or a
-//! server address, and never grants access to a Remote desktop session.
-mod files;
-
-use crate::{Store, account::now};
-use anyhow::{Result, ensure};
-use files::{Offer, Publisher};
-use reign_client::route::{CancellationToken, Code, Codec, Connection, Mode, Open, Protection};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
-use std::{path::PathBuf, time::Duration};
-use tokio::{
-    sync::{mpsc, watch},
-    task::JoinHandle,
-    time::{Instant, sleep_until, timeout},
+//! Only a locally opted-in desktop grant may prompt for a Rift login.
+//! Reign owns the Route protocol, secure per-user files and offer lifetimes.
+//! The WebView gets a one-time UI nonce, never an offer or request identifier.
+use crate::{Account, account::now};
+use anyhow::{Result, bail, ensure};
+use reign_client::{
+    NativeClient, Tokens,
+    quick::{Decision, Publisher, Request},
 };
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::JoinHandle,
+    time::{Instant, timeout},
+};
+use zeroize::Zeroizing;
 
-const UNSUPPORTED: &str = "当前 Reign 未开放快捷登录，请在 Rift 中登录。";
-const INVALID: &str = "快捷登录请求未通过核验。";
+const RIFT: &str = "rift-desktop";
 const UNAVAILABLE: &str = "快捷登录已停止，请稍后重试。";
-const STORAGE: &str = "无法安全更新本机登录提示，请检查目录权限或其他窗口。";
+const MISSING: &str = "请在 Reign 中启用 Rift 并允许本机快捷登录。";
 const EXPIRED: &str = "此次登录请求已结束，请在 Rift 中重新发起。";
-const TARGET: &str = "rift-desktop";
-const POLL: Duration = Duration::from_secs(2);
-
-fn printable(s: &str, max: usize) -> bool {
-    !s.is_empty() && s.trim() == s && s.chars().count() <= max
-        && !s.chars().any(|c| c.is_control() || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Lease {
-    offer_id: String,
-    expires_at: u64,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Pending {
-    requests: Vec<Request>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Ack {
-    ok: bool,
-}
-#[derive(Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Permission {
-    id: String,
-    label: String,
-}
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    request_id: String,
-    client_id: String,
-    name: String,
-    username: String,
-    user_code: String,
-    expires_at: u64,
-    scope: String,
-    permissions: Vec<Permission>,
-}
-
-impl Request {
-    fn valid(&self, user: &str, time: u64) -> bool {
-        const BASIC: &[&str] = &["offline_access", "profile"];
-        const SYNC: &[&str] = &[
-            "offline_access",
-            "profile",
-            "rift:connect",
-            "rift:manage",
-            "rift:sync",
-        ];
-        let mut scopes = self.scope.split(' ').collect::<Vec<_>>();
-        scopes.sort_unstable();
-        let mut ids = self
-            .permissions
-            .iter()
-            .map(|p| p.id.as_str())
-            .collect::<Vec<_>>();
-        ids.sort_unstable();
-        self.client_id == TARGET
-            && self.username == user
-            && printable(&self.name, 96)
-            && printable(&self.request_id, 512)
-            && self.expires_at > time
-            && self.expires_at <= time + 120
-            && self.user_code.len() == 6
-            && self.user_code.bytes().all(|b| b.is_ascii_digit())
-            && (scopes == BASIC || scopes == SYNC)
-            && scopes == ids
-            && self.permissions.iter().all(|p| printable(&p.label, 192))
-    }
-    fn display(&self, nonce: &str) -> Value {
-        json!({"name":self.name,"username":self.username,"digits":self.user_code,
-            "expires":self.expires_at,"permissions":self.permissions,"nonce":nonce})
-    }
-}
-
+const INVALID: &str = "快捷登录请求未通过核验。";
 type Reply<T> = std::result::Result<T, &'static str>;
 
-async fn call<T: DeserializeOwned>(conn: &Connection, method: &str, body: Value) -> Reply<T> {
-    let open = Open::new(
-        "core",
-        1,
-        method,
-        Mode::Unary,
-        Codec::Json,
-        Protection::Transport,
-        8000,
-    );
-    let bytes = timeout(Duration::from_secs(8), conn.unary(open, body.to_string()))
-        .await
-        .map_err(|_| UNAVAILABLE)?
-        .map_err(|code| match code {
-            Code::NotFound | Code::Version | Code::Forbidden if method == "quick.publish" => {
-                UNSUPPORTED
-            }
-            Code::NotFound | Code::Unauthenticated | Code::Revoked => EXPIRED,
-            Code::Busy => "快捷登录请求较多，请稍后重试。",
-            _ => UNAVAILABLE,
-        })?;
-    if bytes.len() > 16 * 1024 || !bytes.trim_ascii_start().starts_with(b"{") {
-        return Err(INVALID);
+fn allowed(scope: &str) -> bool {
+    let mut scopes = scope.split_ascii_whitespace().collect::<Vec<_>>();
+    scopes.sort_unstable();
+    scopes == ["offline_access", "profile"]
+        || scopes
+            == [
+                "offline_access",
+                "profile",
+                "rift:connect",
+                "rift:manage",
+                "rift:sync",
+            ]
+}
+
+fn readable(label: &str) -> bool {
+    !label.trim().is_empty() && label.chars().count()<=192 &&
+        !label.chars().any(|c|c.is_control() || matches!(c, '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+
+struct Prompt {
+    request: Request,
+    nonce: String,
+}
+
+impl Prompt {
+    fn matches(&self, other: &Request) -> bool {
+        let r = &self.request;
+        r.id() == other.id()
+            && r.expires_at == other.expires_at
+            && r.user_code == other.user_code
+            && r.client_id == other.client_id
+            && r.username == other.username
+            && r.name == other.name
+            && r.scope == other.scope
+            && r.permissions
+                .iter()
+                .map(|p| (&p.id, &p.label))
+                .eq(other.permissions.iter().map(|p| (&p.id, &p.label)))
     }
-    serde_json::from_slice(&bytes).map_err(|_| INVALID)
+    fn display(&self) -> Value {
+        let r = &self.request;
+        let permissions = r
+            .permissions
+            .iter()
+            .map(|p| json!({"id":p.id,"label":p.label}))
+            .collect::<Vec<_>>();
+        json!({"nonce":self.nonce,"name":r.name,"clientId":r.client_id,"username":r.username,
+            "digits":r.user_code,"expires":r.expires_at,"permissions":permissions})
+    }
+}
+
+async fn pending(publisher: &mut Publisher) -> Reply<Vec<Request>> {
+    let list = publisher.pending().await.map_err(|_| UNAVAILABLE)?;
+    for (index, r) in list.iter().enumerate() {
+        if r.client_id != RIFT
+            || r.username != publisher.username()
+            || !allowed(&r.scope)
+            || !readable(&r.name)
+            || r.permissions.iter().any(|p| !readable(&p.label))
+            || list[..index].iter().any(|prev| prev.id() == r.id())
+        {
+            return Err(INVALID);
+        }
+    }
+    Ok(list)
 }
 
 struct Choice {
     nonce: String,
     approve: bool,
 }
-
 struct Worker {
-    conn: Connection,
     user: String,
-    root: String,
-    publisher: Publisher,
     status: watch::Sender<Value>,
-    actions: mpsc::Receiver<Choice>,
-    leases: Vec<Lease>,
+    choices: mpsc::Receiver<Choice>,
+    refresh: mpsc::Receiver<Tokens>,
+    password: Option<Zeroizing<String>>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+async fn publish(publisher: &mut Publisher) -> Reply<()> {
+    use reign_client::quick::{Directory, Disclosure};
+    let directory = Directory::system().map_err(|_| UNAVAILABLE)?;
+    publisher
+        .publish_local(&directory, &[RIFT], Disclosure::FingerprintOnly)
+        .await
+        .map_err(|_| "无法发布本机登录提示，请检查应用授权和目录权限。")?;
+    Ok(())
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+async fn publish(_: &mut Publisher) -> Reply<()> {
+    Err(UNAVAILABLE)
 }
 
 impl Worker {
-    async fn publish(&mut self) -> Reply<Instant> {
-        let next: Lease = call(
-            &self.conn,
-            "quick.publish",
-            json!({"target_client_id":TARGET}),
-        )
-        .await?;
-        let offer = Offer {
-            offer_id: next.offer_id.clone(),
-            username: self.user.clone(),
-            expires_at: next.expires_at,
-            trusted_root: self.root.clone(),
-        };
-        let time = now();
-        if !offer.valid(time) {
+    async fn listen(&mut self, publisher: &mut Publisher) -> Reply<()> {
+        if publisher.username() != self.user {
             return Err(INVALID);
         }
-        let renew =
-            Instant::now() + Duration::from_secs(((offer.expires_at - time) / 2).clamp(1, 60));
-        // An issuer can rotate IDs during renewal. Publish just the newest
-        // hint, but keep earlier requests reachable until their own expiry.
-        self.leases
-            .retain(|l| l.expires_at > time && l.offer_id != next.offer_id);
-        self.leases.push(next);
-        if self.leases.len() > 8 {
-            return Err(INVALID);
+        if !publisher.targets().iter().any(|target| target == RIFT) {
+            return Err(MISSING);
         }
-        self.publisher.publish(offer).map_err(|_| STORAGE)?;
-        Ok(renew)
-    }
-    async fn pending(&self) -> Reply<Vec<Request>> {
-        let time = now();
-        if self.leases.last().is_none_or(|l| l.expires_at <= time) {
-            return Err(EXPIRED);
-        }
-        let mut list = Vec::<Request>::new();
-        for (index, lease) in self.leases.iter().rev().enumerate() {
-            if lease.expires_at <= time {
-                continue;
-            }
-            let result = call(
-                &self.conn,
-                "quick.pending",
-                json!({"offer_id":lease.offer_id}),
-            )
-            .await;
-            let Pending { requests } = match result {
-                Err(EXPIRED) if index > 0 => continue,
-                other => other?,
+        if !publisher.enabled() {
+            let Some(mut password) = self.password.take() else {
+                self.status.send_replace(json!({"mode":"password"}));
+                return Ok(());
             };
-            for req in requests {
-                if !req.valid(&self.user, now()) {
-                    return Err(INVALID);
-                }
-                if let Some(same) = list.iter().find(|r| r.request_id == req.request_id) {
-                    if same != &req {
-                        return Err(INVALID);
-                    }
-                } else {
-                    list.push(req);
-                }
-            }
+            publisher
+                .enable(std::mem::take(&mut *password))
+                .await
+                .map_err(|_| "未开启，请核对当前账号密码和 Reign 授权。")?;
         }
-        Ok(list)
-    }
-
-    async fn apply(&self, req: &Request, approve: bool) -> Reply<()> {
-        // A stale click cannot authorize a replacement request or wider scope.
-        if !self.pending().await?.contains(req) || req.expires_at <= now() {
-            return Err(EXPIRED);
-        }
-        let decision = if approve { "approve" } else { "deny" };
-        let ack: Ack = call(
-            &self.conn,
-            "quick.decide",
-            json!({
-                "request_id":req.request_id, "decision":decision
-            }),
-        )
-        .await?;
-        if !ack.ok {
-            return Err(EXPIRED);
-        }
-        Ok(())
-    }
-
-    async fn listen(&mut self) -> Reply<()> {
-        let mut renew = self.publish().await?;
+        self.password = None;
+        publish(publisher).await?;
         self.status.send_replace(json!({"mode":"on"}));
-        let mut check = Instant::now();
-        let mut current: Option<(Request, String)> = None;
-        let mut answered = Vec::<(String, u64)>::new();
+        // Use the SDK's polling methods, including empty lists so cancelled
+        // requests are removed even when there is no replacement prompt.
+        let mut poll = Instant::now();
+        let mut renew = Instant::now() + Duration::from_secs(60);
+        let mut current: Option<Prompt> = None;
+        let mut count = 0usize;
         loop {
             tokio::select! {
                 biased;
-                _ = sleep_until(renew) => renew = self.publish().await?,
-                action = self.actions.recv() => {
-                    let Some(choice) = action else { return Ok(()) };
-                    let Some((req, nonce)) = &current else { continue };
-                    if choice.nonce != *nonce { continue }
-                    self.apply(req, choice.approve).await?;
-                    answered.push((req.request_id.clone(), req.expires_at));
-                    current = None;
-                    self.status.send_replace(json!({"mode":"on"}));
-                    check = Instant::now() + POLL;
+                fresh = self.refresh.recv() => {
+                    let fresh = fresh.ok_or(UNAVAILABLE)?;
+                    publisher.reauthenticate(&fresh).await.map_err(|_|UNAVAILABLE)?;
                 }
-                _ = sleep_until(check) => {
-                    let mut list = self.pending().await?;
-                    answered.retain(|(_, deadline)| *deadline > now());
-                    list.retain(|r| !answered.iter().any(|(id, _)| *id == r.request_id));
-                    if !current.as_ref().is_some_and(|(r, _)| list.contains(r)) {
-                        if let Some(req) = list.into_iter().next() {
-                            let nonce = format!("{:032x}", rand::random::<u128>());
-                            self.status.send_replace(json!({"mode":"on","request":req.display(&nonce)}));
-                            current = Some((req, nonce));
-                        } else if current.take().is_some() {
-                            self.status.send_replace(json!({"mode":"on"}));
-                        }
+                _ = tokio::time::sleep_until(renew) => {
+                    publisher.renew().await.map_err(|_|UNAVAILABLE)?;
+                    renew = Instant::now()+Duration::from_secs(60);
+                }
+                action = self.choices.recv() => {
+                    let Some(choice)=action else {return Ok(())};
+                    let Some(prompt)=&current else {continue};
+                    if choice.nonce != prompt.nonce {continue}
+                    if !pending(publisher).await?.iter().any(|r|prompt.matches(r)) {return Err(EXPIRED)}
+                    let decision=if choice.approve {Decision::Approve} else {Decision::Deny};
+                    publisher.decide(&prompt.request,decision).await.map_err(|_|EXPIRED)?;
+                    current=None;
+                    count=0;
+                    self.status.send_replace(json!({"mode":"on"}));
+                    poll=Instant::now()+Duration::from_secs(2);
+                }
+                _ = tokio::time::sleep_until(poll) => {
+                    let requests = pending(publisher).await?;
+                    let size=requests.len();
+                    let unchanged=current.as_ref().is_some_and(|p|requests.iter().any(|r|p.matches(r)));
+                    if !unchanged && (size!=0 || current.is_some()) {
+                        current=requests.into_iter().next().map(|request|Prompt{
+                            request,nonce:format!("{:032x}",rand::random::<u128>())
+                        });
                     }
-                    check = Instant::now() + POLL;
+                    if (!unchanged && current.is_some()) || count!=size {
+                        count=size;
+                        self.status.send_replace(json!({"mode":"on","count":count,
+                            "request":current.as_ref().map(Prompt::display)}));
+                    }
+                    poll=Instant::now()+Duration::from_secs(2);
                 }
             }
         }
     }
-    async fn run(mut self, cancel: CancellationToken) {
-        let conn = self.conn.clone();
-        let result = tokio::select! {
+
+    async fn run(
+        mut self,
+        client: NativeClient,
+        proof: Tokens,
+        mut stop: oneshot::Receiver<bool>,
+    ) -> bool {
+        let attempt = tokio::select! {
             biased;
-            _=cancel.cancelled()=>Ok(()),
-            _=conn.closed()=>Err(UNAVAILABLE),
-            result=self.listen()=>result,
+            _ = &mut stop => return false,
+            result = client.quick_publisher(&proof) => result,
         };
-        // First remove the local hint, even if Route has gone away. Server
-        // expiry and grant revocation independently limit an unconfirmed exit.
-        let mut removed = self.publisher.remove();
-        if removed.is_err() {
-            tokio::time::sleep(Duration::from_millis(40)).await;
-            removed = self.publisher.remove();
+        drop(proof);
+        let Ok(mut publisher) = attempt else {
+            self.status
+                .send_replace(json!({"mode":"off","message":UNAVAILABLE}));
+            return false;
+        };
+        let (disable, result) = tokio::select! {
+            biased;
+            choice = &mut stop => (choice.unwrap_or(false),Ok(())),
+            result = self.listen(&mut publisher) => (false,result),
+        };
+        if let Err(msg) = result {
+            // Do not leave a grant enabled after publication fails. A stale
+            // account or a failed revocation must not be reported as success.
+            let confirmed = !publisher.enabled()
+                || (publisher.username() == self.user && publisher.disable().await.is_ok());
+            let message = if confirmed {
+                msg
+            } else {
+                "本机提示已关闭，请在 Reign 检查审批权限是否已撤销。"
+            };
+            self.status
+                .send_replace(json!({"mode":"off","message":message}));
+            return confirmed;
         }
-        let _ = timeout(Duration::from_millis(600), async {
-            for lease in self.leases.iter().rev() {
-                let _ =
-                    call::<Ack>(&conn, "quick.withdraw", json!({"offer_id":lease.offer_id})).await;
-            }
-        })
-        .await;
-        let message = if removed.is_err() {
-            STORAGE
+        if disable {
+            // Explicit opt-out also revokes the grant's approval permission.
+            publisher.disable().await.is_ok()
         } else {
-            result.err().unwrap_or("")
-        };
-        self.status
-            .send_replace(json!({"mode":"off","message":message}));
+            // A remote session must not inherit local approval capability.
+            // The SDK removes the hint first, including when Route is down.
+            matches!(
+                timeout(Duration::from_millis(650), publisher.withdraw()).await,
+                Ok(Ok(()))
+            )
+        }
     }
 }
 
 struct Active {
-    cancel: CancellationToken,
-    job: JoinHandle<()>,
+    stop: oneshot::Sender<bool>,
+    job: JoinHandle<bool>,
     choices: mpsc::Sender<Choice>,
     status: watch::Receiver<Value>,
-}
-
-impl Drop for Active {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
 }
 
 #[derive(Default)]
@@ -319,17 +249,7 @@ pub(super) struct Source {
     enabled: bool,
     active: Option<Active>,
     last: Value,
-}
-
-fn local_base() -> Option<PathBuf> {
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    {
-        directories::BaseDirs::new().map(|d| d.data_local_dir().to_owned())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        None
-    }
+    password: Option<Zeroizing<String>>,
 }
 
 impl Source {
@@ -346,46 +266,48 @@ impl Source {
             };
         }
     }
-    pub fn enable(&mut self) -> Result<()> {
-        ensure!(local_base().is_some(), STORAGE);
+    pub fn enable(&mut self, password: Value) -> Result<()> {
+        ensure!(!self.enabled && self.active.is_none(), "快捷登录正在处理");
+        if let Value::String(value) = password {
+            let secret = Zeroizing::new(value);
+            ensure!(
+                self.last["mode"] == "password" && !secret.is_empty() && secret.len() <= 4096,
+                "请先确认当前账号"
+            );
+            self.password = Some(secret);
+        } else {
+            ensure!(password.is_null(), "无效的快捷登录请求")
+        }
         self.enabled = true;
         self.last = Value::Null;
         Ok(())
     }
-    pub fn resume(&mut self, conn: &Connection, user: &str, root: &str, store: &Store) {
+    pub fn resume(&mut self, account: &mut Account) {
         if !self.enabled || self.active.is_some() {
             return;
         }
-        let Some(base) = local_base().filter(|_| store.0.is_some()) else {
+        let Ok((client, proof, refresh)) = account.quick_channel() else {
             self.enabled = false;
-            self.last = json!({"mode":"off","message":STORAGE});
+            self.password = None;
+            self.last = json!({"mode":"off","message":UNAVAILABLE});
             return;
         };
-        self.start(
-            conn.clone(),
-            user.into(),
-            root.into(),
-            Publisher::new(base, store.clone()),
-        );
-    }
-    fn start(&mut self, conn: Connection, user: String, root: String, publisher: Publisher) {
         let (tx, status) = watch::channel(json!({"mode":"starting"}));
-        let (choices, actions) = mpsc::channel(1);
-        let cancel = CancellationToken::new();
+        let (choices, rx) = mpsc::channel(1);
+        let (stop, end) = oneshot::channel();
         let worker = Worker {
-            conn,
-            user,
-            root,
-            publisher,
-            actions,
+            user: account.user.clone(),
             status: tx,
-            leases: Vec::new(),
+            choices: rx,
+            refresh,
+            password: self.password.take(),
         };
+        let job = tokio::spawn(worker.run(client, proof, end));
         self.active = Some(Active {
-            job: tokio::spawn(worker.run(cancel.clone())),
+            job,
             choices,
+            stop,
             status,
-            cancel,
         });
     }
     pub async fn changed(&mut self) {
@@ -394,10 +316,10 @@ impl Source {
         };
         let closed = active.status.changed().await.is_err();
         let view = active.status.borrow_and_update().clone();
-        if closed || view["mode"] == "off" {
+        if closed || view["mode"] == "off" || view["mode"] == "password" {
             self.enabled = false;
             self.active = None;
-            self.last = if view["mode"] == "off" {
+            self.last = if matches!(view["mode"].as_str(), Some("off" | "password")) {
                 view
             } else {
                 json!({"mode":"off","message":UNAVAILABLE})
@@ -406,12 +328,12 @@ impl Source {
     }
     pub fn decide(&self, cmd: &Value) -> Result<()> {
         let Some(active) = &self.active else {
-            anyhow::bail!(EXPIRED)
+            bail!(EXPIRED)
         };
         let view = active.status.borrow();
         let req = &view["request"];
         let Some(nonce) = req["nonce"].as_str() else {
-            anyhow::bail!(EXPIRED)
+            bail!(EXPIRED)
         };
         ensure!(
             cmd["nonce"] == nonce
@@ -427,16 +349,30 @@ impl Source {
             })
             .map_err(|_| anyhow::anyhow!(EXPIRED))
     }
-    pub async fn pause(&mut self) {
-        if let Some(mut worker) = self.active.take() {
-            worker.cancel.cancel();
-            let _ = (&mut worker.job).await;
+    async fn stop(&mut self, revoke: bool) -> bool {
+        self.password = None;
+        if let Some(worker) = self.active.take() {
+            let _ = worker.stop.send(revoke);
+            return worker.job.await.unwrap_or(false);
         }
+        true
+    }
+    pub async fn pause(&mut self) {
+        self.stop(false).await;
     }
     pub async fn disable(&mut self) {
         self.enabled = false;
         self.last = Value::Null;
         self.pause().await;
+    }
+    pub async fn revoke(&mut self) -> Result<()> {
+        self.enabled = false;
+        self.last = Value::Null;
+        ensure!(
+            self.stop(true).await,
+            "本机提示已关闭，请在 Reign 检查审批权限是否已撤销。"
+        );
+        Ok(())
     }
 }
 

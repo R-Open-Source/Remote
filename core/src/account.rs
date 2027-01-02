@@ -153,6 +153,9 @@ impl Pending {
                 state["issuer"] = client.server().address().into();
                 state["application"] = login.consent.name.as_str().into();
                 state["clientId"] = login.consent.client_id.as_str().into();
+                state["acceptsQuick"] = (login.consent.accepts_quick
+                    && login.consent.client_id == "remote-desktop")
+                    .into();
                 state["permissions"] = Value::Array(
                     login
                         .consent
@@ -182,7 +185,7 @@ impl Pending {
         }
     }
 
-    pub async fn approve(self, mut cmd: Value) -> Result<Account> {
+    pub async fn approve(self, mut cmd: Value) -> Result<(Account, bool)> {
         let Stage::Consent { client, login } = self.stage else {
             bail!("请先核对指纹")
         };
@@ -195,10 +198,16 @@ impl Pending {
             "请输入账号和密码"
         );
         let issuer = login.consent.issuer.clone();
-        let tokens = login
-            .approve(username, password)
-            .await
-            .context("登录未完成，请检查账号、密码或授权有效期后重新连接")?;
+        let can_approve =
+            login.consent.accepts_quick && login.consent.client_id == "remote-desktop";
+        let opt_in = cmd["allowQuick"] == true;
+        ensure!(!opt_in || can_approve, "当前登录不支持审批快捷登录");
+        let tokens = if opt_in {
+            login.approve_with_quick_login(username, password).await
+        } else {
+            login.approve(username, password).await
+        }
+        .context("登录未完成，请检查账号、密码或授权有效期后重新连接")?;
         let until = now() + tokens.expires_in().unwrap_or_default().as_secs();
         let result = client.profile(&tokens).await;
         let Ok(profile) = result else {
@@ -209,15 +218,20 @@ impl Pending {
             let _ = client.revoke(&tokens).await;
             bail!("Reign 身份或授权与登录请求不一致");
         }
-        Ok(Account {
-            client,
-            user: profile.username,
-            scope: (profile.issuer, profile.sub),
-            incoming: None,
-            broadcast: false,
-            tokens: Some(tokens),
-            until,
-        })
+        Ok((
+            Account {
+                client,
+                can_approve,
+                quick_refresh: None,
+                user: profile.username,
+                scope: (profile.issuer, profile.sub),
+                incoming: None,
+                broadcast: false,
+                tokens: Some(tokens),
+                until,
+            },
+            opt_in,
+        ))
     }
 }
 
@@ -240,6 +254,8 @@ impl Transfer {
 }
 
 pub(super) struct Account {
+    pub can_approve: bool,
+    quick_refresh: Option<tokio::sync::mpsc::Sender<Tokens>>,
     pub user: String,
     pub scope: (String, String),
     broadcast: bool,
@@ -250,8 +266,21 @@ pub(super) struct Account {
 }
 
 impl Account {
-    pub fn trusted_root(&self) -> &str {
-        self.client.server().fingerprint()
+    // The SDK keeps a separate authenticated Route channel for the publisher.
+    // Only the account driver may rotate the refresh token.
+    fn access_only(&self) -> Result<Tokens> {
+        let mut proof = self.tokens()?.clone();
+        proof.set_refresh_token(None);
+        Ok(proof)
+    }
+
+    pub fn quick_channel(
+        &mut self,
+    ) -> Result<(NativeClient, Tokens, tokio::sync::mpsc::Receiver<Tokens>)> {
+        ensure!(self.can_approve && self.primary(), "当前授权不允许快捷登录");
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        self.quick_refresh = Some(tx);
+        Ok((self.client.clone(), self.access_only()?, rx))
     }
 
     pub fn address(&self) -> &str {
@@ -312,6 +341,8 @@ impl Account {
         Ok(Self {
             client,
             user: profile.username,
+            can_approve: false,
+            quick_refresh: None,
             scope: (profile.issuer, profile.sub),
             broadcast: t.incoming.is_some(),
             incoming: t.incoming,
@@ -340,6 +371,11 @@ impl Account {
             "请重新登录"
         );
         self.tokens = Some(fresh);
+        if let Some(tx) = &self.quick_refresh
+            && (tx.is_closed() || tx.try_send(self.access_only()?).is_err())
+        {
+            self.quick_refresh = None;
+        }
         Ok(())
     }
 

@@ -194,6 +194,7 @@
           <input id="password" type="password" autocomplete="off" maxlength="1024" required placeholder="请输入密码">
           <p id="authTitle"></p>
           <ul id="scopes"></ul>
+          <label id="loginQuickOption" hidden><input id="loginQuick" type="checkbox" autocomplete="off">允许本机 Rift 请求快捷登录</label>
           <p id="duration">重启应用后需重新登录。</p>
           <div class="buttons">
             <button class="stop" type="button">取消</button>
@@ -343,11 +344,17 @@
     </div>
     <p>仅本次登录有效。Rift 需先验证同一台服务器，每次登录都要由你确认。</p>
     <label id="quickOption"><input type="checkbox" id="quickToggle">允许本机 Rift 请求登录</label>
+    <form id="quickVerify" autocomplete="off" hidden>
+      <label for="quickPassword">用当前 Reign 账号密码确认</label>
+      <input type="password" id="quickPassword" maxlength="1024" required autocomplete="off">
+      <button class="primary" type="submit">确认开启</button>
+    </form>
     <p role="status" id="quickStatus" hidden></p>
   </dialog>
   <dialog id="quickRequest" class="sheet" aria-labelledby="quickTitle">
     <h2 id="quickTitle">确认快捷登录</h2>
     <p><strong id="quickApp" dir="auto"></strong> 请求登录账号 <strong id="quickUser" dir="auto"></strong></p>
+    <div id="quickDetails"></div>
     <output id="quickDigits" class="digits"></output>
     <p>请核对 Rift 中的数字和以下权限。若非本人操作，请拒绝。</p>
     <ul id="quickPermissions"></ul>

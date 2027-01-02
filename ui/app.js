@@ -249,10 +249,15 @@
     const username = el("username").value.trim(), password = el("password").value;
     if (!username || !password) return status("请输入账号和密码。", true);
     el("password").value = "";
-    send("authenticate", { attempt: state.attempt, username, password });
+    const allow = state.acceptsQuick && !el("loginQuickOption").hidden && el("loginQuick").checked;
+    el("loginQuick").checked = false;
+    send("authenticate", { attempt: state.attempt, username, password, ...(allow ? {allowQuick:true} : {}) });
   };
 
   function renderLogin(page, mobile) {
+    const canApprove = page === "credentials" && !mobile && state.acceptsQuick === true;
+    show("loginQuickOption", canApprove);
+    if (!canApprove) el("loginQuick").checked = false;
     if (page === "offline") {
       if (pairing) el("setup").dataset.phase = "pairing";
       show("scanCode", mobile);
@@ -407,30 +412,37 @@
     clearTimeout(quickTimer);
     if (request.open) request.close();
     shownRequest = "";
-    for (const id of ["quickApp", "quickUser", "quickDigits", "quickPermissions"]) text(id, "");
+    for (const id of ["quickApp", "quickUser", "quickDigits", "quickDetails", "quickPermissions"]) text(id, "");
   }
   function renderQuickLogin() {
     const config = state.phase === "idle" && ["macOS", "Windows"].includes(state.platform) && state.quickLogin;
     profile.disabled = !config;
     if (config) profile.title = "本机快捷登录";
     else profile.removeAttribute("title");
-    quick.checked = config && ["starting", "on"].includes(config.mode);
-    quick.disabled = !config || (state.directory !== "ready" && !quick.checked);
+    quick.checked = config && ["starting", "on", "password"].includes(config.mode);
+    quick.disabled = !config || config.mode === "starting" || (state.directory !== "ready" && !quick.checked);
+    const confirm = config && config.mode === "password";
+    show("quickVerify", confirm);
+    if (!confirm) el("quickPassword").value = "";
+    if (confirm && accountOptions.open && document.activeElement === quick) el("quickPassword").focus();
     const status = config && (config.mode === "starting" ? "正在连接…" : config.message);
     text("quickStatus", status);
     show("quickStatus", Boolean(status));
     if (!config && accountOptions.open) accountOptions.close();
     const next = config && config.mode === "on" && config.request;
-    if (!next || next.username !== state.user || next.expires * 1000 <= Date.now() || next.nonce === submitted) {
+    if (!next || next.clientId !== "rift-desktop" || next.username !== state.user ||
+        next.expires * 1000 <= Date.now() || next.nonce === submitted) {
       closeRequest();
       return;
     }
+    text("quickTitle", config.count > 1 ? "确认快捷登录（" + config.count + "）" : "确认快捷登录");
     if (shownRequest === next.nonce) return;
     closeSheets();
     closeRequest();
     shownRequest = next.nonce;
     text("quickApp", next.name);
     text("quickUser", next.username);
+    text("quickDetails", next.clientId + " · " + new Date(next.expires * 1000).toLocaleTimeString("zh-CN", {hour12:false}) + " 过期");
     text("quickDigits", next.digits.slice(0, 3) + " " + next.digits.slice(3));
     el("quickPermissions").replaceChildren(...next.permissions.map(permission => {
       const li = document.createElement("li");
@@ -445,6 +457,20 @@
   quick.onchange = () => {
     quick.disabled = true;
     send("quickLogin", {enabled: quick.checked});
+  };
+  accountOptions.onclose = () => {
+    el("quickPassword").value = "";
+    if (state.phase === "idle" && state.quickLogin?.mode === "password") {
+      send("quickLogin", {enabled:false});
+    }
+  };
+  el("quickVerify").onsubmit = event => {
+    event.preventDefault();
+    const password = el("quickPassword").value;
+    el("quickPassword").value = "";
+    if (password && accountOptions.open && state.phase === "idle" && state.quickLogin?.mode === "password") {
+      send("quickLogin", {enabled:true, password});
+    }
   };
   function decide(approve) {
     const next = state.quickLogin?.request;

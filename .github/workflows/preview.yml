@@ -253,7 +253,7 @@ jobs:
           cargo build --locked --manifest-path "$REMOTE_TEST_LEGACY/Cargo.toml" -p reign -p reign-package --bins
           cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign -p reign-portal -p reign-package --bins
           cargo build --locked --manifest-path "$REMOTE_TEST_REIGN/Cargo.toml" -p reign-client --example route-check
-          cargo build --locked -p remote-core --lib --example probe
+          cargo build --locked -p remote-core --lib --example probe --example quick_receiver
           "$REMOTE_TEST_REIGN/target/debug/reign-pack" check --dir server
           python3 -B tests/postgres.py
           base=https://github.com/R-Open-Source/Remote/releases/download
@@ -296,6 +296,7 @@ jobs:
             python3 -B tests/reign.py --service-only --update-from "$RUNNER_TEMP/pre3" --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/devices.py --legacy --package-dir "$RUNNER_TEMP/pre3"
             python3 -B tests/devices.py --package-dir "$RUNNER_TEMP/current"
+            python3 -B tests/quick.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/lan.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/reign.py --service-only --managed --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/directory_move.py --package-dir "$RUNNER_TEMP/current"
@@ -305,6 +306,7 @@ jobs:
             export REMOTE_TEST_SERVER="$PWD/remote-server"
             python3 -B tests/lan.py
             python3 -B tests/devices.py
+            python3 -B tests/quick.py
             python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
             python3 -B tests/reign.py --service-only --managed
             python3 -B tests/directory_move.py

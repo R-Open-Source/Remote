@@ -358,7 +358,9 @@ impl Driver {
         }
         if self.account.as_ref().is_some_and(Account::listed) {
             self.directory.render(&mut state);
-            self.quick.render(&mut state);
+            if self.account.as_ref().is_some_and(|a| a.can_approve) {
+                self.quick.render(&mut state);
+            }
         }
         self.ui.0.lock().unwrap().exporting = self
             .account
@@ -383,9 +385,10 @@ impl Driver {
         self.idle("");
         let mut search = None;
         loop {
-            if let (Some(account), Some(conn)) = (&self.account, self.directory.connection()) {
-                self.quick
-                    .resume(conn, &account.user, account.trusted_root(), &self.store);
+            if let Some(account) = self.account.as_mut()
+                && self.directory.connection().is_some()
+            {
+                self.quick.resume(account);
             }
             let deadline = self.pending.as_ref().map(|p| p.deadline);
             let action = tokio::select! {
@@ -480,7 +483,7 @@ impl Driver {
     }
 
     async fn execute(&mut self, action: Action, actions: mpsc::Receiver<Value>) -> Result<()> {
-        let cmd = match action {
+        let mut cmd = match action {
             Action::Discovery { .. } => unreachable!("handled by the idle loop"),
             Action::Import(text) => {
                 ensure!(
@@ -497,14 +500,16 @@ impl Driver {
                 ensure!(cmd["enabled"].is_boolean(), "请确认是否允许 Rift 请求登录");
                 if cmd["enabled"] == true {
                     ensure!(
-                        self.account.as_ref().is_some_and(Account::primary)
+                        self.account
+                            .as_ref()
+                            .is_some_and(|a| a.primary() && a.can_approve)
                             && self.directory.connection().is_some()
                             && self.directory.incoming.is_none(),
                         "请等待设备列表连接完成"
                     );
-                    self.quick.enable()?;
+                    self.quick.enable(cmd["password"].take())?;
                 } else {
-                    self.quick.disable().await;
+                    self.quick.revoke().await?;
                 }
                 Ok(())
             }
@@ -556,7 +561,11 @@ impl Driver {
                     self.pending = Some(pending.trust(self.platform, &self.store, &cmd).await?);
                 } else {
                     self.ui.state(&self.snapshot(), "login", "正在登录 Reign");
-                    self.account = Some(pending.approve(cmd).await?);
+                    let (account, opt_in) = pending.approve(cmd).await?;
+                    self.account = Some(account);
+                    if opt_in {
+                        self.quick.enable(Value::Null)?;
+                    }
                 }
                 Ok(())
             }
