@@ -31,6 +31,14 @@
       <symbol id="back" viewBox="0 0 24 24"><path d="M17 4 5 12l12 8Z"/></symbol>
       <symbol id="home" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
       <symbol id="recents" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+      <symbol id="connect" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="13" rx="2"/><path d="M8 20.5h8m-4-4v4M10 7.5h5v5M15 7.5l-5.5 5.5"/></symbol>
+      <symbol id="display" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="13" rx="2"/><path d="M8 20.5h8m-4-4v4"/></symbol>
+      <symbol id="previous" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 20l5-1L20 8q1-1.3 0-2.3l-2-2q-1-1-2.3 0L5 14.7Z M14 6l4 4"/></symbol>
+      <symbol id="pc" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M8.5 21h7m-3.5-3.5V21"/></symbol>
+      <symbol id="mac" viewBox="0 0 24 24"><path d="M4 17V6q0-2 2-2h12q2 0 2 2v11M1.5 17h21l-1.3 2a2 2 0 0 1-1.7 1H4.4a2 2 0 0 1-1.7-1Z"/><path d="M10.8 17.5h2.4"/></symbol>
+      <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10.5 4.6h3m-3 14.7h3"/></symbol>
+      <symbol id="droid" viewBox="0 0 24 24"><rect x="5.6" y="2" width="12.8" height="20" rx="2.5"/><path d="M10 19.3h4"/><circle cx="12" cy="4.6" r=".85" fill="currentColor" stroke="none"/></symbol>
     </defs>
   </svg>
   <main id="setup" data-phase="offline">
@@ -193,32 +201,15 @@
           </div>
         </form>
       </div>
-      <div id="idle" hidden>
-        <h1>连接远程设备</h1>
-        <p>在另一台设备上选择「共享本机屏幕」，<br>然后在这里输入对方显示的共享码。</p>
-        <form id="join" novalidate>
-          <label for="code">对方的 8 位共享码</label>
-          <input id="code" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-          <button type="submit" class="primary">连接设备</button>
-        </form>
-        <button id="host"><svg class="ic" aria-hidden="true"><use href="#share"/></svg>共享本机屏幕</button>
-        <p id="broadcast" hidden>iOS 通过系统屏幕直播共享画面，仅支持观看。</p>
-      </div>
       <div id="waiting" hidden>
-        <div id="invite">
-          <h1>本机共享码</h1>
-          <p>在另一台设备上用同一账号输入共享码。</p>
-          <output id="inviteCode" class="digits"></output>
-          <p class="hint"><i class="spinner"></i>等待对方连接</p>
-        </div>
         <div id="joining">
-          <i class="spinner"></i><h1>正在连接设备</h1>
+          <i class="spinner"></i><h1 id="waitingTitle">正在连接设备</h1>
         </div>
         <button class="stop">取消等待</button>
       </div>
       <div id="verify" hidden>
-        <h1>核对设备指纹</h1>
-        <p>请确认 <strong class="peer"></strong> 和本机显示的指纹完全相同。若不一致，请拒绝连接。<span id="stunInfo" hidden></span></p>
+        <h1 id="callTitle">核对设备指纹</h1>
+        <p>请与 <strong class="peer"></strong> 核对指纹，不一致请拒绝。<span id="stunInfo" hidden></span></p>
         <output id="fingerprint" class="digits"></output>
         <div id="permissions">
           <label id="controlRow"><input type="checkbox" id="control">允许对方控制本机</label>
@@ -242,12 +233,124 @@
         <button class="stop danger"><svg class="ic" aria-hidden="true"><use href="#stop"/></svg>停止共享</button>
       </div>
       <p id="status" role="status" hidden></p>
-      <div id="account" hidden>
-        <span id="accountName"></span>
-        <button id="logout"><svg class="ic" aria-hidden="true"><use href="#exit"/></svg>退出登录</button>
+    </section>
+  </main>
+  <main id="idle" hidden>
+    <aside class="rail" aria-label="设备和账号">
+      <div class="device-heading">
+        <h1>我的设备</h1><span id="deviceCount"></span>
+        <button class="quiet" id="refreshDevices" aria-label="刷新设备列表" title="刷新设备列表"><svg class="ic" aria-hidden="true"><use href="#refresh"/></svg></button>
+      </div>
+      <div id="deviceList" role="group" aria-label="我的设备"></div>
+      <p id="directoryHint" role="status" hidden></p>
+      <footer id="account">
+        <span id="avatar" aria-hidden="true"></span>
+        <strong id="accountName" dir="auto"></strong>
+        <button class="quiet" id="logout" aria-label="退出登录" title="退出登录"><svg class="ic" aria-hidden="true"><use href="#exit"/></svg></button>
+      </footer>
+    </aside>
+    <section id="devicePane" aria-labelledby="selectedName">
+      <div class="device-body">
+        <button class="quiet" id="allDevices"><svg class="ic" aria-hidden="true"><use href="#previous"/></svg>我的设备</button>
+        <header class="selected-heading">
+          <div class="selected-title">
+            <h2 id="selectedName" dir="auto"></h2>
+            <button id="editName" class="quiet" aria-label="修改本机名称" title="修改本机名称"><svg class="ic" aria-hidden="true"><use href="#pencil"/></svg></button>
+            <span id="presence"><i class="dot"></i><span id="onlineStatus"></span></span>
+          </div>
+          <div id="selectedSystem"></div>
+        </header>
+        <div class="landscape">
+          <!-- A built-in illustration. No desktop preview before consent. -->
+          <svg aria-hidden="true" viewBox="0 0 960 460" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="air" x2="0" y2="1"><stop stop-color="#70b9ff"/><stop offset=".62" stop-color="#c6e8ff"/><stop offset="1" stop-color="#ffe4bf"/></linearGradient>
+              <linearGradient id="bay" x2=".1" y2="1"><stop stop-color="#a5e2ed"/><stop offset=".45" stop-color="#55bada"/><stop offset="1" stop-color="#2260b8"/></linearGradient>
+              <linearGradient id="coast" x2=".4" y2="1"><stop stop-color="#295d9e"/><stop offset="1" stop-color="#173768"/></linearGradient>
+              <radialGradient id="glow"><stop stop-color="#fff5ce" stop-opacity=".88"/><stop offset="1" stop-color="#fff0c9" stop-opacity="0"/></radialGradient>
+              <path id="fir" d="m0 0-9 24 5-1-11 21 7-2-12 23 9-3-15 28 23-5v16h6V85l22 5-14-27 9 2L8 42l7 2L4 23l5 1Z"/>
+              <g id="grove"><use href="#fir" transform="translate(0 13) scale(.8)"/><use href="#fir" x="20"/><use href="#fir" transform="translate(42 17) scale(.75)"/><use href="#fir" transform="translate(58 36) scale(.57)"/></g>
+            </defs>
+            <path fill="url(#air)" d="M0 0h960v302H0z"/>
+            <circle cx="630" cy="178" r="221" fill="url(#glow)"/>
+            <circle cx="630" cy="178" r="61" fill="#fff9db"/>
+            <g fill="#fff" opacity=".76">
+              <path d="M0 113h347l-55-6c-12-1-22-10-40-6-11-10-19-11-37-11-20-36-60-28-78-18-34-44-88-51-111-5L0 71Z"/>
+              <path d="M960 66H696l50-5q16-14 38-9c16-21 33-22 54-20q29-30 63-16l59-20zM141 151h276l-68-6-12-7-37 4-23-8-30 8Z"/>
+              <path d="M682 138h231l-16-9-30 1q-25-15-47-5l-37-2-30 9Z"/>
+            </g>
+            <g fill="none" stroke="#37649a" stroke-linecap="round" stroke-width="3">
+              <path d="M456 101q8-2 15 5 4-11 14-12M417 127q6-3 11 2 2-7 10-9M490 142q5-2 10 3 2-8 8-9"/>
+            </g>
+            <path fill="#91bade" d="M0 209l135-56 97 50 36-4 56-22 49 31 89-58 76 55 23-2 22 17 38-13 22-16 75-9 99-57 143 52v130H0Z"/>
+            <path fill="#f0f4ef" d="m408 186 54-36 56 41-44-15 11 19-26-22-24 14 8-14Zm362-34 47-27 73 27-60-10-11 6-10-9Z"/>
+            <path fill="#6196cf" d="m0 191 94-70 52 9 72 62 81-27 138 73 62-15 51 9 43-13 76 15 76-38 142-67 73 32v143H0Z"/>
+            <path fill="#497bbe" d="M0 129q46-1 101 33l68 39 30 4 57 27 28-19 58 8 37-5 104 35 60 6 37-15 66 3 117-33 83-18 114 77v36H0Z"/>
+            <path fill="url(#bay)" d="M0 270h960v190H0z"/>
+            <path fill="#ecffff" opacity=".6" d="M340 276h411l-127 4 31 2-215 5 86-7Z"/>
+            <path fill="#fff7ce" d="m588 272 88 1-42 3 13 3-27 2 53 3-38 2 55 3-102 3 69 4-60 3 48 1-23 4 44 3-60 2 28 2 27 1-34 5-52-1 24-4-29-6 37-1-21-6-32-3 43-5-66-2 64-8Z"/>
+            <path fill="#437fbc" opacity=".46" d="M0 294h381l-49 11 82 6-53 8-105 3 61 15-109 9-21 26L0 410Zm960-14H737l70 8-43 12 19 5-103 4 78 7-33 14 91 17 144 32Z"/>
+            <path fill="#2a65a6" d="M960 142l-67 9-90 56-43 1-32 31-70 21-47 12h349Z"/>
+            <path fill="#23528e" d="M960 190q-129 16-192 81l-66 12 128 4 130-5Z"/>
+            <path fill="url(#coast)" d="M0 139l123 53 60 5 36 29 31 6 133 37 136 24-253 5-266-3Z"/>
+            <g fill="#184877">
+              <use href="#grove" transform="translate(121 168) scale(.65)"/><use href="#grove" transform="translate(165 194) scale(.48)"/>
+              <use href="#grove" transform="translate(245 206) scale(.53)"/><use href="#grove" transform="translate(278 224) scale(.34)"/>
+              <use href="#grove" transform="translate(360 246) scale(.3)"/><use href="#grove" transform="translate(390 246) scale(.24)"/>
+            </g>
+            <path fill="#183e76" d="M0 154q69 39 131 42l100 35 85 38 26 2 82 36-109 3-315-4Z"/>
+            <g stroke="#b7f2fc" fill="none" stroke-linecap="round" opacity=".72">
+              <path stroke-width="2.4" d="M372 331h107m26-8h13m-67 12h87m148-11h48m13 24h67m-71 4h22m-232 30h119m-183-34h63M287 358h73m-23 7h47m109-1h20m56-20h34"/>
+              <path stroke-width="4" d="M345 409h165m110-14h109m-30 9h75m-332 17h57m-178-39h119m-65 5h29m106 47h129m-14 9h51"/>
+            </g>
+            <g transform="translate(581 314)">
+              <path d="M-31 34h52l-9 9h-37Z" fill="#21477d"/>
+              <path fill="#fffbed" d="M-4-21v51h-24q19-19 24-51Zm4 3v48h20Z"/>
+              <path fill="#ff9865" d="M-3-25l-13 5 13 1Z"/>
+              <path stroke="#fffbdf" stroke-width="3" d="M-38 45h70m-53 6H5"/>
+            </g>
+            <g fill="#143767">
+              <path d="M0 290q82-4 154 32l61 28 36 4 70 36 47 2 26 14H0Zm960 5-72 18-83 58-45 12-47 26-31 13-15 38h293Z"/>
+              <use href="#grove" transform="translate(790 307) scale(.83)"/><use href="#grove" transform="translate(852 256) scale(1.1)"/>
+              <use href="#grove" transform="translate(744 354) scale(.52)"/><use href="#grove" transform="translate(680 395) scale(.4)"/>
+              <use href="#grove" transform="translate(170 267) scale(1.1)"/><use href="#grove" transform="translate(225 304) scale(.92)"/>
+            </g>
+            <g fill="#0b2855">
+              <path d="M0 302l147 49 41 39 57 18 29-2 61 18 31-2 75 38H0Zm960 12-64 41-43 57-46 3-85 45h238Z"/>
+              <use href="#grove" transform="translate(40 159) scale(2.25)"/><use href="#grove" transform="translate(141 285) scale(1.55)"/>
+              <use href="#grove" transform="translate(244 363) scale(.83)"/><use href="#fir" transform="translate(327 382) scale(.7)"/>
+              <use href="#grove" transform="translate(916 163) scale(2.45)"/><use href="#grove" transform="translate(855 301) scale(1.6)"/>
+            </g>
+          </svg>
+          <div id="artStatus" hidden><svg class="ic" aria-hidden="true"><use href="#display"/></svg><span id="artLabel"></span></div>
+        </div>
+        <div class="device-actions" id="deviceActions">
+          <label id="viewSetting"><input type="checkbox" id="viewOnly"><span class="switch"></span>仅观看</label>
+          <button class="primary" id="connectDevice"><svg class="ic" aria-hidden="true"><use href="#connect"/></svg><span id="connectLabel">连接设备</span></button>
+        </div>
+        <div id="localInfo" class="device-actions" hidden>
+          <span id="localMessage"></span>
+        </div>
       </div>
     </section>
   </main>
+  <dialog id="rename" class="sheet" aria-labelledby="renameTitle">
+    <div class="lan-head">
+      <h2 id="renameTitle">修改本机名称</h2>
+      <button class="quiet" data-dismiss aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <form id="renameForm">
+      <input id="nameField" aria-label="本机名称" maxlength="48" autocomplete="off" required>
+      <button class="primary">保存</button>
+    </form>
+  </dialog>
+  <dialog id="incoming" class="sheet" aria-labelledby="incomingTitle">
+    <h2 id="incomingTitle">收到观看请求</h2>
+    <p id="incomingCaller"></p>
+    <p>启动系统屏幕直播后，核对两端指纹再确认共享。</p>
+    <button id="broadcastNow" class="primary">开始屏幕直播</button>
+    <button id="rejectCall">拒绝</button>
+  </dialog>
   <dialog id="lan" aria-labelledby="lanTitle" aria-describedby="lanStatus">
     <div class="lan-head">
       <h2 id="lanTitle">局域网中的 Reign</h2>

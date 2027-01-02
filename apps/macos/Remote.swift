@@ -27,6 +27,10 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("io.github.ayasukaran.remote/Reign", isDirectory: true)
             remote_start_at("macOS", folder.path)
+            let name = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+            if let data = try? JSONSerialization.data(withJSONObject: ["type": "machine", "name": name]) {
+                remote_command(String(decoding: data, as: UTF8.self))
+            }
         }
         installMenus()
         let config = WKWebViewConfiguration()
@@ -98,7 +102,7 @@ final class Remote: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
               let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = object["type"] as? String,
               ["ready", "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
-               "logout", "host", "join", "approve", "stop", "input", "rift"].contains(type)
+               "connectDevice", "refreshDevices", "renameDevice", "logout", "approve", "stop", "input", "rift"].contains(type)
         else { return }
         if type == "ready", timer == nil {
             let poll = Timer(timeInterval: 0.024, target: self, selector: #selector(pump),

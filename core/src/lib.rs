@@ -2,6 +2,7 @@
 //! No local HTTP server, network-facing UI or scriptable command runner.
 mod account;
 mod bridge;
+mod devices;
 mod media;
 mod session;
 mod trust;
@@ -9,6 +10,7 @@ mod trust;
 use account::{Account, Pending};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use devices::{Directory, Target};
 use reign_client::route;
 use serde_json::{Value, json};
 use std::{
@@ -188,6 +190,7 @@ impl Client {
             network,
             account: None,
             pending: None,
+            directory: Directory::default(),
             store,
         };
         tokio::spawn(driver.run(rx, stops));
@@ -234,7 +237,8 @@ impl Client {
                 }
             }
             "login" | "link" | "confirmLink" | "trust" | "authenticate" | "deviceKey"
-            | "forget" | "host" | "join"
+            | "forget" | "acceptCall" | "connectDevice" | "refreshDevices" | "renameDevice"
+            | "machine"
                 if dispatch.active.is_none() =>
             {
                 let _ = dispatch.idle.try_send(Action::Command(cmd));
@@ -311,6 +315,7 @@ struct Driver {
     network: Connectivity,
     account: Option<Account>,
     pending: Option<Pending>,
+    directory: Directory,
     store: Store,
 }
 
@@ -318,7 +323,7 @@ impl Driver {
     fn snapshot(&self) -> Value {
         let mut state = json!({
             "type":"state","phase":"offline","platform":self.platform,"issuer":"","user":"",
-            "code":"","peer":"","role":"","fingerprint":"","control":false,"rift":false,
+            "peer":"","role":"","fingerprint":"","control":false,"rift":false,
             "path":"","stun":"","serverProbe":false,"message":""
         });
         if let Some(account) = &self.account {
@@ -347,11 +352,18 @@ impl Driver {
                 Err(_) => (),
             }
         }
+        if self.account.as_ref().is_some_and(Account::listed) {
+            self.directory.render(&mut state);
+        }
         self.ui.0.lock().unwrap().exporting = self
             .account
             .as_ref()
-            .filter(|_| self.platform == "iOS")
-            .and_then(Account::export);
+            .filter(|a| self.platform == "iOS" && a.primary() && self.directory.incoming.is_some())
+            .and_then(Account::export)
+            .map(|mut transfer| {
+                transfer.incoming = self.directory.incoming.clone();
+                transfer
+            });
         self.ui
             .state(&state, state["phase"].as_str().unwrap(), message);
     }
@@ -374,6 +386,7 @@ impl Driver {
                     search = None;
                     let message = stops.borrow_and_update().clone();
                     self.cancel_login().await;
+                    if self.directory.incoming.is_some(){self.directory.reset();}
                     self.idle(&message); continue;
                 }
                 _ = async { if let Some(time)=deadline { tokio::time::sleep_until(time).await; } }, if deadline.is_some() => {
@@ -381,11 +394,38 @@ impl Driver {
                     self.idle("登录已超时，请重新连接"); continue;
                 }
                 action = rx.recv() => match action { Some(a) => a, None => break },
+                change = self.directory.poll(self.account.as_mut(), &self.store, self.platform), if self.account.is_some() => {
+                    if change.is_err() {
+                        self.directory.unavailable();
+                        if self.account.as_ref().is_some_and(Account::invalidated) {
+                            self.account=None;
+                            self.directory.reset();
+                            self.idle("登录已失效，请重新登录");
+                        } else { self.idle(""); }
+                        continue;
+                    }
+                    if self.directory.incoming.is_none() || self.platform=="iOS" {
+                        self.idle("");
+                        continue;
+                    }
+                    // This command can only originate from the authenticated
+                    // directory, never from a WebView. It opens verification,
+                    // without granting capture or sending any input.
+                    Action::Command(json!({"type":"answer"}))
+                }
                 _ = async { if let Some((_, work)) = &mut search { work.await; } }, if search.is_some() => {
                     search = None;
                     continue;
                 }
             };
+            if let Action::Command(cmd) = &action
+                && cmd["type"] == "machine"
+            {
+                if self.account.is_none() && self.pending.is_none() {
+                    self.directory.machine = cmd["name"].as_str().unwrap_or_default().to_owned();
+                }
+                continue;
+            }
             // Search is owned by this loop, so cancelling, signing in or
             // closing the client drops every outstanding check before login.
             if let Action::Discovery { request, cancel } = action {
@@ -413,6 +453,7 @@ impl Driver {
             };
             if self.account.as_ref().is_some_and(Account::invalidated) {
                 self.account = None;
+                self.directory.reset();
             }
             self.dispatch.lock().unwrap().active = None;
             self.idle(&message);
@@ -433,6 +474,15 @@ impl Driver {
             Action::Command(cmd) => cmd,
         };
         match cmd["type"].as_str() {
+            Some("refreshDevices")
+                if self.account.is_some() && self.directory.incoming.is_none() =>
+            {
+                self.directory.reset();
+                Ok(())
+            }
+            Some("renameDevice") if self.account.is_some() => self
+                .directory
+                .rename(&self.store, cmd["name"].as_str().unwrap_or_default()),
             Some("deviceKey") if self.account.is_none() && self.pending.is_none() => self
                 .store
                 .device_key()
@@ -468,6 +518,7 @@ impl Driver {
             }
             Some("logout") => {
                 self.cancel_login().await;
+                self.directory.reset();
                 self.ui.0.lock().unwrap().exporting = None;
                 if let Some(a) = self.account.take() {
                     a.logout()
@@ -476,25 +527,44 @@ impl Driver {
                 }
                 Ok(())
             }
-            Some("host" | "join") if self.pending.is_none() => {
+            Some(kind @ ("acceptCall" | "connectDevice" | "answer")) if self.pending.is_none() => {
                 let mut state = self.snapshot();
-                let host = cmd["type"] == "host";
-                let code = if host {
-                    format!("{:08}", rand::random_range(0..100_000_000u32))
-                } else {
-                    cmd["code"].as_str().unwrap_or_default().to_owned()
-                };
-                ensure!(
-                    code.len() == 8 && code.bytes().all(|b| b.is_ascii_digit()),
-                    "请输入 8 位共享码"
-                );
-                state["role"] = if host { "host" } else { "viewer" }.into();
-                self.ui.state(&state, "waiting", "正在连接 Reign");
                 let account = self.account.as_mut().context("请先登录 Reign")?;
-                let conn = account
-                    .connect()
-                    .await
-                    .context("Reign 授权失效或 Route 不可用，请检查网络并重新登录")?;
+                let target = match kind {
+                    "connectDevice" => self.directory.dial(
+                        cmd["id"].as_str().unwrap_or_default(),
+                        cmd["viewOnly"] == true,
+                    )?,
+                    "answer" => {
+                        Target::Answer(self.directory.incoming.clone().context("请求已过期")?)
+                    }
+                    "acceptCall" if self.platform == "iOS" => Target::Answer(
+                        account
+                            .incoming
+                            .take()
+                            .or_else(|| self.directory.incoming.clone())
+                            .context("观看请求已过期")?,
+                    ),
+                    _ => bail!("没有待确认的连接请求"),
+                };
+                state["role"] = if target.host() { "host" } else { "viewer" }.into();
+                state["viewOnly"] = target.view_only().into();
+                state["peerName"] = target.peer().name.clone().into();
+                state["peer"] = target.peer().platform.clone().into();
+                self.ui.0.lock().unwrap().exporting = None;
+                self.ui.state(&state, "waiting", "正在连接 Reign");
+                let presence = self.directory.take();
+                let (conn, listing) = match presence {
+                    Some(online) => (online.conn, Some(online.stream)),
+                    None => {
+                        ensure!(!account.listed() && target.host(), "设备列表连接已关闭");
+                        let conn = account
+                            .connect()
+                            .await
+                            .context("Reign 授权失效或 Route 不可用，请检查网络并重新登录")?;
+                        (conn, None)
+                    }
+                };
                 let mut session = Session {
                     ui: self.ui.clone(),
                     state,
@@ -509,7 +579,7 @@ impl Driver {
                 let result = tokio::select! {
                     biased;
                     failure = account.renew(&conn) => failure,
-                    result = session.run(&conn, host, code) => result,
+                    result = session.run(&conn, target, listing) => result,
                 };
                 conn.close();
                 result

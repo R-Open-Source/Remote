@@ -16,6 +16,10 @@ async fn read(client: &Client, expected: &str) -> Result<Value> {
                 if e["phase"] == expected {
                     return Ok(e);
                 }
+                // A presence snapshot may be queued just before the invitation.
+                if expected == "verify" && e["phase"] == "idle" && e["message"] == "" {
+                    continue;
+                }
                 if e["phase"] == "idle" || e["phase"] == "offline" || e["phase"] == "live" {
                     bail!("unexpected session end during {expected}: {}", e["message"]);
                 }
@@ -35,6 +39,7 @@ async fn login(c: &Client, request: &Value, who: &str) -> Result<()> {
     )
     .await?
     .verify(request["pin"].as_str().context("missing pin")?)?;
+    c.command(json!({"type":"machine","name":request[format!("{who}_name")]}));
     c.import_login(
         json!({"server":server,"access":request[who]["access_token"],"until":until}).to_string(),
     );
@@ -56,21 +61,35 @@ async fn probe(data: Value) -> Result<()> {
         _ => (Connectivity::Automatic, Connectivity::Automatic),
     };
     let host = Client::constrained_for_test("Android", first);
-    let viewer = Client::constrained_for_test("iOS", second);
-    tokio::try_join!(login(&host, &data, "host"), login(&viewer, &data, "viewer"))?;
-    host.command(json!({"type":"host"}));
-    let code = loop {
-        let state = read(&host, "waiting").await?;
-        if state["code"].as_str().unwrap_or_default().len() == 8 {
-            break state["code"].clone();
-        }
+    let platform = if data["readonly"] == true {
+        "iOS"
+    } else {
+        "Windows"
     };
-    viewer.command(json!({"type":"join","code":code}));
+    let viewer = Client::constrained_for_test(platform, second);
+    tokio::try_join!(login(&host, &data, "host"), login(&viewer, &data, "viewer"))?;
+    let id = timeout(Duration::from_secs(12), async {
+        loop {
+            viewer.command(json!({"type":"ready"}));
+            let state = read(&viewer, "idle").await?;
+            if let Some(device) = state["devices"].as_array().and_then(|items| {
+                items
+                    .iter()
+                    .find(|p| p["name"] == data["host_name"] && p["status"] == "online")
+            }) {
+                break Ok::<_, anyhow::Error>(device["id"].clone());
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .context("no visible online test device")??;
+    viewer.command(json!({"type":"connectDevice","id":id,"viewOnly":data["readonly"]}));
     let (a, b) = tokio::try_join!(read(&host, "verify"), read(&viewer, "verify"))?;
     ensure!(
         a["fingerprint"] == b["fingerprint"]
             && a["fingerprint"] != ""
-            && a["peer"] == "iOS"
+            && a["peer"] == platform
             && b["peer"] == "Android"
     );
     if matches!(data["network"].as_str(), Some("punch" | "blocked-punch")) {

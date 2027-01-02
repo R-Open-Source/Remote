@@ -301,17 +301,182 @@
     if (page !== "trust") el("operatorPin").value = "";
   }
 
-  el("join").onsubmit = event => {
-    event.preventDefault();
-    const code = el("code").value.replace(/\s/g, "");
-    if (!/^\d{8}$/.test(code)) {
-      status("请填写对方显示的 8 位数字共享码。", true);
-      el("code").focus();
+  // Only the opaque ID is sent to the core. Display names are user-supplied
+  // text, never HTML, addresses or authentication material.
+  const home = el("idle");
+  const list = el("deviceList");
+  const rename = el("rename");
+  const incoming = el("incoming");
+  const narrow = matchMedia("(max-width: 680px)");
+  const platforms = { Windows: "pc", macOS: "mac", Android: "droid", iOS: "phone" };
+  const statuses = { online: "在线", offline: "离线", busy: "连接中", unavailable: "未连接", loading: "同步中", legacy: "旧版服务" };
+  const priority = { online: 0, busy: 1, offline: 2 };
+  let selected = "", picked = false;
+  const byId = id => (state.devices || []).find(row => row.id === id);
+  function localDevice() {
+    return { id: "local", name: state.deviceName || state.platform, platform: state.platform,
+      status: state.directory === "ready" ? "online" : state.directory || "legacy" };
+  }
+  function tile(platform) {
+    const badge = document.createElement("span");
+    badge.className = "os-tile";
+    badge.dataset.os = platform;
+    const icon = el("refreshDevices").firstElementChild.cloneNode(true);
+    icon.querySelector("use").setAttribute("href", "#" + (platforms[platform] || "display"));
+    badge.append(icon);
+    return badge;
+  }
+  function deviceRow(device) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "device";
+    row.dataset.id = device.id;
+    row.dataset.status = device.status;
+    row.title = device.name;
+    const description = document.createElement("span");
+    description.className = "rail-text";
+    const name = document.createElement("strong");
+    name.dir = "auto";
+    name.textContent = device.name;
+    const meta = document.createElement("small");
+    const dot = document.createElement("i");
+    dot.className = "dot";
+    meta.append(dot, statuses[device.status] + " · " + device.platform);
+    description.append(name, meta);
+    row.append(tile(device.platform), description);
+    if (device.id === "local") {
+      const tag = document.createElement("span");
+      tag.className = "local-tag";
+      tag.textContent = "本机";
+      row.append(tag);
+    }
+    row.onclick = () => {
+      picked = true;
+      selectDevice(device.id);
+      if (narrow.matches) {
+        home.classList.add("detail");
+        el("allDevices").focus({ preventScroll: true });
+      }
+    };
+    return row;
+  }
+  function selectDevice(id) {
+    const row = byId(id) || localDevice();
+    const local = row.id === "local";
+    const online = row.status === "online";
+    const changed = selected !== row.id;
+    selected = row.id;
+    for (const button of list.children) button.setAttribute("aria-pressed", String(button.dataset.id === selected));
+    text("selectedName", row.name);
+    el("selectedName").title = row.name;
+    let detail = row.platform;
+    if (local) detail += " · 本机";
+    if (row.status === "offline" && row.lastLogin > 0) {
+      const last = new Date(row.lastLogin * 1000);
+      if (Number.isFinite(last.getTime())) detail += " · 上次登录 " + last.toLocaleString("zh-CN", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" });
+    }
+    text("selectedSystem", detail);
+    text("onlineStatus", statuses[row.status]);
+    el("presence").dataset.status = el("devicePane").dataset.status = row.status;
+    show("editName", local && online);
+    show("localInfo", local);
+    show("deviceActions", !local);
+    show("artStatus", !online);
+    text("artLabel", row.status === "busy" ? "设备正在使用" : row.status === "offline" ? "设备已离线"
+      : row.status === "legacy" ? "请升级 Remote Server" : row.status === "loading" ? "正在同步设备" : "正在重新连接");
+    text("localMessage", directoryMessage() || "在另一台设备上登录同一账号，即可向本机发起连接。");
+    const watch = el("viewOnly");
+    if (changed || row.platform === "iOS") watch.checked = row.platform === "iOS";
+    watch.disabled = !online || row.platform === "iOS";
+    el("connectDevice").disabled = local || !online;
+    text("connectLabel", row.status === "offline" ? "设备离线" : row.status === "busy" ? "设备正忙" : watch.checked ? "观看屏幕" : "连接设备");
+  }
+  function directoryMessage() {
+    if (state.directory === "legacy") return "请在 Reign 服务中心升级 Remote Server，以启用设备列表。";
+    if (state.directory === "unavailable") return "设备列表连接中断，正在重试。";
+    if (state.directory === "loading") return "正在同步设备…";
+    return !state.devices?.length ? "在另一台设备登录同一个 Reign 账号，就能在这里看到它。" : "";
+  }
+  function closeSheets() {
+    for (const sheet of [rename, incoming]) if (sheet.open) sheet.close();
+  }
+  function renderDevices(previous) {
+    if (state.phase !== "idle") {
+      closeSheets();
+      if (state.phase === "offline") {
+        picked = false;
+        selected = "";
+        list.replaceChildren();
+        text("avatar", "");
+        text("accountName", "");
+        text("selectedName", "");
+        el("nameField").value = "";
+      }
+      home.classList.remove("detail");
       return;
     }
-    send("join", { code });
+    const rows = [...(state.devices || [])].sort((a, b) => priority[a.status] - priority[b.status] || a.name.localeCompare(b.name, "zh-CN"));
+    const activeId = document.activeElement?.dataset.id;
+    const offset = list.scrollTop;
+    const local = localDevice();
+    list.replaceChildren(...rows.map(deviceRow), deviceRow(local));
+    list.scrollTop = offset;
+    if (activeId) Array.from(list.children).find(node => node.dataset.id === activeId)?.focus({preventScroll:true});
+    text("deviceCount", String(rows.length + 1));
+    text("accountName", state.user);
+    el("accountName").title = state.user || "";
+    text("avatar", (Array.from(state.user || "")[0] || "R").toUpperCase());
+    el("refreshDevices").disabled = state.directory === "loading";
+    const hint = directoryMessage();
+    text("directoryHint", hint);
+    show("directoryHint", Boolean(hint));
+    if (selected && selected !== local.id && !byId(selected) && state.directory === "ready") {
+      picked = false;
+      home.classList.remove("detail");
+    }
+    if (!selected || (!picked && !byId(selected))) {
+      selected = rows.find(row => row.status === "online")?.id || rows[0]?.id || local.id;
+    }
+    if (state.directory !== "ready" && picked && selected !== local.id) {
+      // A reconnect must not silently change the target of a pending click.
+      home.classList.remove("detail");
+      picked = false;
+    }
+    selectDevice(selected);
+    if (state.incoming) {
+      if (rename.open) rename.close();
+      text("incomingCaller", state.incoming.name + " · " + state.incoming.platform);
+      if (!incoming.open) incoming.showModal();
+    } else if (incoming.open) incoming.close();
+    if (state.message && (previous.message !== state.message || previous.phase !== state.phase)) notice(state.message);
+  }
+
+  el("allDevices").onclick = () => {
+    home.classList.remove("detail");
+    list.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   };
-  el("host").onclick = () => send("host");
+  el("viewOnly").onchange = () => { picked = true; selectDevice(selected); };
+  el("connectDevice").onclick = () => {
+    if (state.phase !== "idle" || byId(selected)?.status !== "online") return;
+    send("connectDevice", { id:selected, viewOnly:el("viewOnly").checked });
+  };
+  el("refreshDevices").onclick = () => send("refreshDevices");
+  el("editName").onclick = () => {
+    el("nameField").value = localDevice().name;
+    rename.showModal();
+    el("nameField").select();
+  };
+  el("renameForm").onsubmit = event => {
+    event.preventDefault();
+    const name = el("nameField").value.trim();
+    if (!name) return el("nameField").focus();
+    rename.close();
+    if (name !== localDevice().name) send("renameDevice", { name });
+  };
+  el("broadcastNow").onclick = () => { if (state.incoming) send("acceptCall"); };
+  el("rejectCall").onclick = () => send("stop");
+  incoming.oncancel = event => { event.preventDefault(); send("stop"); };
+  all("[data-dismiss]").forEach(button => button.onclick = () => button.closest("dialog").close());
   el("logout").onclick = () => send("logout");
   all(".stop").forEach(button => button.onclick = () => {
     if (viewing()) release();
@@ -360,10 +525,12 @@
       show("forgetWarning", false);
     }
     if (state.phase === "idle") issuer.value = "";
-    show("setup", !viewing());
+    show("setup", !viewing() && page !== "idle");
+    show("idle", page === "idle");
+    renderDevices(previous);
     show("viewer", viewing());
     el("setup").dataset.phase = page;
-    all(".peer").forEach(node => { node.textContent = state.peer; });
+    all(".peer").forEach(node => { node.textContent = state.peerName || state.peer; });
     all(".path").forEach(node => { node.textContent = state.path; });
     if (viewing()) {
       show("openRift", state.control && state.rift);
@@ -378,29 +545,23 @@
       return;
     }
 
-    for (const section of ["offline", "login", "trust", "credentials", "idle", "waiting", "verify", "connecting", "sharing"]) {
+    for (const section of ["offline", "login", "trust", "credentials", "waiting", "verify", "connecting", "sharing"]) {
       show(section, page === section || (page === "review" && section === "trust"));
     }
     if (previous.phase !== state.phase) {
       document.activeElement?.blur();
       window.scrollTo(0, 0);
-      show("toast", false);
-      if (page !== "idle") el("code").value = "";
+      if (page !== "idle" || !state.message) show("toast", false);
     }
     const mobile = ["iOS", "Android"].includes(state.platform);
     renderLogin(page, mobile);
-    show("broadcast", state.platform === "iOS");
-    show("account", page === "idle");
-    text("accountName", state.user ? state.user + " · " + state.issuer : "");
-    el("accountName").title = el("accountName").textContent;
-    show("invite", host && state.code);
-    show("joining", !host || !state.code);
-    text("inviteCode", state.code?.replace(/^(\d{4})(\d{4})$/, "$1 $2"));
+    text("waitingTitle", state.peerName ? "正在连接 " + state.peerName : "正在连接设备");
+    text("callTitle", state.peerName ? (host ? "收到连接请求" : "确认连接") : "核对设备指纹");
     text("fingerprint", state.fingerprint);
     show("stunInfo", Boolean(state.stun || state.serverProbe));
     text("stunInfo", state.stun ? " 确认后若无法直连，将向 " + state.stun +
       " 查询本机 UDP 公网地址。该服务可见 IP 和端口。" :
-      state.serverProbe ? " 双方确认后，必要时 Remote Server 会通过 Reign 获取本机的 IP 和 UDP 端口，用于尝试直连。" : "");
+      state.serverProbe ? " 确认后，Remote Server 可通过 Reign 查询本机 IP 和 UDP 端口用于直连。" : "");
     if (page === "verify") {
       if (previous.fingerprint !== state.fingerprint || previous.phase !== page) {
         el("control").checked = el("rift").checked = false;
@@ -414,7 +575,7 @@
         : state.rift ? "对方可控制本机，并可直接打开 Rift 终端。" : "对方可查看并控制本机。");
     }
     // The login and verification instructions are already present in the form.
-    const duplicate = ["login", "verify", "sharing"].includes(page) || (page === "waiting" && state.code);
+    const duplicate = ["login", "verify", "sharing"].includes(page);
     status(duplicate ? "" : state.message, ["offline", "idle", "credentials", "trust", "review"].includes(page));
   }
 

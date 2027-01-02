@@ -35,7 +35,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 timer = poll
                 poll.resume()
             } catch {
-                end("请先在 Remote 中发起屏幕共享。")
+                end("请先在 Remote 中接受观看请求。")
             }
         }
     }
@@ -87,7 +87,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 }
                 stage = .pairing
                 deadline = .now() + 330
-                Bridge.send(["type": "host"])
+                Bridge.send(["type": "acceptCall"])
                 return
             }
             guard event["role"] as? String == "host",

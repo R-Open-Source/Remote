@@ -79,6 +79,7 @@ internal sealed class RemoteWindow : Form
             web.ProcessFailed += (_, _) => Fail("界面进程已停止，请重新打开 Remote。");
             web.WebMessageReceived += Receive;
             Core.Start("Windows", smoke ? null : Path.Combine(Path.GetDirectoryName(profile)!, "Reign"));
+            if (!smoke) Core.Command(JsonSerializer.Serialize(new { type = "machine", name = Environment.MachineName }));
             running = true;
             web.Navigate(LocalPage.Index);
         }

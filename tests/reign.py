@@ -376,6 +376,7 @@ def permissions(admin, csrf):
         assert len(services) == 1 and services[0]["service_id"] == "remote"
         assert set(services[0]["operations"]) == {
             "session.attach",
+            "devices.attach",
             "relay.attach",
             "udp.observe",
         }
@@ -390,6 +391,7 @@ def permissions(admin, csrf):
             status=422,
         )
         admin.route(observe, {"session": "unpaired"}, token=token, tcp=True, status=503)
+        admin.route(("remote", "devices.attach"), token=limited, bidi=True, status=403)
         admin.route(SIGNAL, token=limited, bidi=True, status=403)
         admin.route(SIGNAL, token=token, bidi=True, space=second_space, status=403)
         second.route(SIGNAL, token=second_token, bidi=True, space=current, status=403)
@@ -397,9 +399,7 @@ def permissions(admin, csrf):
         admin.route(SIGNAL, {"role": "host", "code": "bad"}, 422, token, bidi=True)
     # Keep the admin budget separate from the imported v2 test failure and
     # the cross-account check when the administrator lowers the limit to two.
-    admin.route(
-        SIGNAL, {"role": "viewer", "code": "00001111"}, 404, second_token, bidi=True
-    )
+    admin.route(SIGNAL, {"target": "0" * 64}, 404, second_token, bidi=True)
     print(
         "PASS  desktop/mobile OAuth PKCE, scopes, two-account isolation, relay protection and signal validation",
         flush=True,
@@ -419,12 +419,17 @@ def session(
     admin, relay=False, readonly=False, handover=False, network="auto", address=None
 ):
     viewer_client = "remote-mobile" if readonly else CLIENT
-    host, viewer = admin.tokens(SCOPE, CLIENT), admin.tokens(SCOPE, viewer_client)
+    host, viewer = (
+        admin.tokens(SCOPE, "remote-mobile"),
+        admin.tokens(SCOPE, viewer_client),
+    )
     request = {
         "address": address or admin.route_uri,
         "pin": admin.pin,
         "host": host,
         "viewer": viewer,
+        "host_name": "test-host-" + secrets.token_hex(8),
+        "viewer_name": "test-viewer-" + secrets.token_hex(8),
         "relay": relay,
         "network": network,
         "readonly": readonly,
@@ -524,13 +529,14 @@ def update(admin, csrf, previous, package):
     services = admin.route(("core", "services.list"), token=old)["services"]
     ops = set(services[0]["operations"])
     supports_udp = "udp.observe" in ops
-    assert ops - {"udp.observe"} == {"session.attach", "relay.attach"}
+    supports_devices = "devices.attach" in ops
+    assert ops - {"udp.observe", "devices.attach"} == {"session.attach", "relay.attach"}
     assert ("可读取 QUIC 来源 IP 和 UDP 端口" in admin.call(HOME)) == supports_udp
     with (ROOT / "server/service.toml").open("rb") as manifest:
         version = tomllib.load(manifest)["release"]
     install(admin, csrf, package, upgrading_to=version)
     assert "可读取 QUIC 来源 IP 和 UDP 端口" in admin.call(HOME)
-    if supports_udp:
+    if supports_devices:
         assert personal_space(old) == space
     else:
         admin.route(("core", "identity.get"), token=old, status=401)
@@ -541,7 +547,7 @@ def update(admin, csrf, previous, package):
     assert re.search(r'name="value\.stun_server"[^>]* value=""', page)
     print(
         "PASS  v3 in-place update, UDP permission visible, old grant "
-        + ("retained" if supports_udp else "revoked")
+        + ("retained" if supports_devices else "revoked")
         + ", space and settings retained",
         flush=True,
     )

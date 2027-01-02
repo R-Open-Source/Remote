@@ -12,7 +12,7 @@ use reign_service::{
         Open, Protection, Result, SessionInfo, Stream,
     },
 };
-use rooms::{Device, Join, Membership, Port, Registry, Side, Signal, Space};
+use rooms::{Device, Dial, Membership, Port, Registry, Signal, Space};
 use serde::Deserialize;
 use std::{
     sync::{Arc, Mutex},
@@ -21,9 +21,9 @@ use std::{
 use tokio::time::{sleep_until, timeout};
 
 const SIGNAL: &str = "session.attach";
+const DEVICES: &str = "devices.attach";
 const OBSERVE: &str = "udp.observe";
 const RELAY: &str = "relay.attach";
-const WAITING: &str = r#"{"type":"waiting"}"#;
 const PAIRED: &str = r#"{"type":"paired"}"#;
 const PONG: &str = r#"{"type":"pong"}"#;
 
@@ -39,7 +39,7 @@ fn subject(open: &Open) -> Result<Device> {
         || open.api_major != 1
         || !matches!(
             (open.operation.as_str(), open.mode),
-            (OBSERVE, Mode::Unary) | (SIGNAL | RELAY, Mode::Bidi)
+            (OBSERVE, Mode::Unary) | (SIGNAL | DEVICES | RELAY, Mode::Bidi)
         )
         || open.space_hint.is_some()
         || open.idempotency_key.is_some()
@@ -111,7 +111,7 @@ impl Remote {
                 a.limits.message_max = 256;
                 a.context = Some(Arc::new(device));
             }
-            (SIGNAL, Codec::Json, Protection::Transport) => {
+            (SIGNAL | DEVICES, Codec::Json, Protection::Transport) => {
                 a.context = Some(Arc::new(device));
                 a.limits = limits(32 * 1024, 128 * 1024);
             }
@@ -169,20 +169,34 @@ impl Host for Remote {
                 } => result,
             };
         }
+        if call.open.operation == DEVICES {
+            return tokio::select! {
+                biased;
+                _ = call.cancelled.cancelled() => Err(Code::Cancelled),
+                result = self.devices(device, stream, &call) => result,
+            };
+        }
         let reserve = async {
             let first = timeout(Duration::from_secs(10), stream.recv())
                 .await
                 .map_err(|_| Code::Deadline)??
                 .ok_or(Code::InvalidArgument)?;
-            let join: Join = parse_object(&first)?;
-            let host = join.role == Side::Host;
-            let signal = self
-                .pairing
-                .reserve(device.clone(), join, call.cancelled.clone())
-                .await?;
-            Ok::<_, Code>((host, signal))
+            match parse_object::<Start>(&first)? {
+                Start::Dial(dial) => Ok::<_, Code>((
+                    false,
+                    self.pairing
+                        .reserve(device.clone(), dial, call.cancelled.clone())
+                        .await?,
+                    "device.call",
+                )),
+                Start::Answer { request } => Ok((
+                    true,
+                    self.pairing.registry.answer(device, &request)?,
+                    "device.answer",
+                )),
+            }
         };
-        let (host, mut signal) = match reserve.await {
+        let (host, mut signal, action) = match reserve.await {
             Ok(value) => value,
             Err(code) => {
                 let outcome = if code == Code::Internal {
@@ -195,11 +209,6 @@ impl Host for Remote {
             }
         };
         let stop = signal.membership.stop.clone();
-        let action = if host {
-            "session.invite"
-        } else {
-            "session.join"
-        };
         tokio::select! {
             biased;
             _ = call.cancelled.cancelled() => Err(Code::Cancelled),
@@ -208,6 +217,49 @@ impl Host for Remote {
                 record(&self.audit,&call,action,Outcome::Success).await?;
                 signal.run(host,stream,self,&call).await
             } => result,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Start {
+    Dial(Dial),
+    Answer { request: String },
+}
+
+impl Remote {
+    async fn devices(&self, device: &Device, stream: &mut Stream, call: &Call) -> Result<()> {
+        let first = timeout(Duration::from_secs(10), stream.recv())
+            .await
+            .map_err(|_| Code::Deadline)??
+            .ok_or(Code::InvalidArgument)?;
+        let input = parse_object(&first)?;
+        let listing = self.pairing.registry.register(device, input)?;
+        record(&self.audit, call, "device.list", Outcome::Success).await?;
+        if call.cancelled.is_cancelled() {
+            return Err(Code::Cancelled);
+        }
+        let db = &self.pairing.db;
+        listing.save(db).await?;
+        stream.send(listing.snapshot(db).await?.to_string()).await?;
+        let mut deadline = tokio::time::Instant::now() + Duration::from_secs(24);
+        loop {
+            tokio::select! {
+                _ = sleep_until(deadline) => return Err(Code::Deadline),
+                _ = listing.changed.notified() => {
+                    let snapshot=listing.snapshot(db).await?;
+                    stream.send(snapshot.to_string()).await?;
+                }
+                msg = stream.recv() => {
+                    let Some(raw) = msg? else { return Ok(()); };
+                    if raw.as_ref() != br#"{"type":"ping"}"# {
+                        return Err(Code::InvalidArgument);
+                    }
+                    deadline = tokio::time::Instant::now()+Duration::from_secs(24);
+                    stream.send(PONG).await?;
+                }
+            }
         }
     }
 }
@@ -252,9 +304,6 @@ impl Signal {
         service: &Remote,
         call: &Call,
     ) -> Result<()> {
-        if host {
-            stream.send(WAITING).await?;
-        }
         let mut active = false;
         let mut stage = "commit";
         loop {

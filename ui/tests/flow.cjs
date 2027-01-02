@@ -217,17 +217,103 @@ async function run(browser, platform, width, height) {
   assert.deepEqual(await events(), []);
   await click("#confirmForget");
   assert.deepEqual(await events(), [{type:"forget",confirm:true}]);
-  await state("idle", { user: "<script>", issuer: address });
-  await page.fill("#code", "0123 4567");
-  await state("idle");
-  await click("#join button");
-  assert.deepEqual(await events(), [{ type: "join", code: "01234567" }]);
-  await click("#host");
-  assert.deepEqual(await events(), [{ type: "host" }]);
-  await state("waiting", { role: "host", code: "01234567" });
-  assert.equal(await page.textContent("#inviteCode"), "0123 4567");
+  const roster = {
+    user:"Ran", issuer:"route://reign.home:8788", deviceName:mobile ? "我的手机" : "书房的电脑",
+    directory:"ready", devices: [
+      {name:"客厅的 MacBook Pro", platform:"macOS", id:"mac", status:"online"},
+      {name:"阳台工作站", platform:"Windows", id:"win", status:"online"},
+      {name:"Pixel 9 Pro", platform:"Android", id:"pixel", status:"online"},
+      {name:"iPhone 16 Pro", platform:"iOS", id:"ios", status:"offline",lastLogin:1798914801}
+    ]
+  };
+  const compact = width <= 680;
+  const back = async () => { if (compact) await click("#allDevices"); };
+  await state("idle", roster);
+  assert.equal(await page.locator("#code, #join, #host, #assist, #accountServer").count(),0);
+  assert.equal(await page.textContent("#accountName"), "Ran");
+  assert(!/reign\.home|route:\/\/|共享码|临时协助/.test(await page.textContent("#idle")));
+  assert(!await page.isVisible("#setup"));
+  assert.equal(await page.locator("#deviceList .device").count(), 5);
+  assert.equal(await page.textContent("#selectedName"), "客厅的 MacBook Pro");
+  assert.deepEqual(await events(), []);
+  const checkHeight = async () => {
+    const dims = await page.evaluate(() => ["html", "#devicePane", "#idle"].map(s => {
+      const e = document.querySelector(s);
+      return [s, e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth];
+    }));
+    for (const [q, vertical, horizontal] of dims) {
+      assert(vertical <= 1 && horizontal <= 1, JSON.stringify({platform, width, height, q, vertical, horizontal}));
+    }
+  };
+  await checkHeight();
+  if (previews) {
+    await page.waitForTimeout(190);
+    await page.screenshot({ path: resolve(previewDir, platform + "-devices.png") });
+  }
+  await click('[data-id="mac"]');
+  await checkHeight();
+  assert(await page.isVisible("#connectDevice"));
+  await click("#viewSetting");
+  await click("#connectDevice");
+  assert.deepEqual(await events(), [{ type:"connectDevice", id:"mac", viewOnly:true }]);
+  await back();
+  await click('[data-id="win"]');
+  assert.equal(await page.textContent("#selectedName"), "阳台工作站");
+  assert(!await page.isChecked("#viewOnly"));
+  await click("#connectDevice");
+  assert.deepEqual(await events(), [{ type:"connectDevice", id:"win", viewOnly:false }]);
+  const withStatus = (id, status) => state("idle", { ...roster, devices:roster.devices.map(d => d.id === id ? {...d, status} : d) });
+  await withStatus("win", "busy");
+  assert(await page.isDisabled("#connectDevice"));
+  assert.equal(await page.textContent("#onlineStatus"), "连接中");
+  await back();
+  await click('[data-id="ios"]');
+  assert(await page.isDisabled("#connectDevice"));
+  await withStatus("ios", "online");
+  assert(await page.isChecked("#viewOnly") && await page.isDisabled("#viewOnly"));
+  await click("#connectDevice");
+  assert.deepEqual(await events(), [{ type:"connectDevice", id:"ios", viewOnly:true }]);
+  await back();
+  await click('[data-id="local"]');
+  assert(!await page.isVisible("#connectDevice"));
+  await click("#editName");
+  await page.fill("#nameField", "我的设备 2");
+  await click("#rename button.primary");
+  assert.deepEqual(await events(), [{ type:"renameDevice", name:"我的设备 2" }]);
+  await back();
+  await click("#refreshDevices");
+  assert.deepEqual(await events(), [{type:"refreshDevices"}]);
+  const many = Array.from({ length:31 }, (_, i) => ({
+    id:"host" + i, name:"<img src=x>" + "很长的名字".repeat(6) + i, platform:"Windows", status:"online"
+  }));
+  await state("idle", { ...roster, devices:many });
+  await checkHeight();
+  assert(await page.locator("#deviceList").evaluate(e => e.scrollHeight > e.clientHeight && !e.querySelector("img")));
+  assert((await page.locator("#logout").boundingBox()).y < height - 15);
+  await click('[data-id="host30"]');
+  assert((await page.textContent("#selectedName")).endsWith("30"));
+  await back();
+  await state("idle", { ...roster, devices:[] });
+  assert.equal(await page.locator("#deviceList button").count(), 1);
+  await state("idle", { ...roster, directory:"legacy", devices:[] });
+  assert.match(await page.textContent("#localMessage"), /升级 Remote Server/);
+  assert(!await page.isVisible("#connectDevice"));
+  if (platform === "iOS") {
+    await state("idle", { ...roster, incoming:roster.devices[0] });
+    assert(await page.isVisible("#incoming"));
+    await click("#broadcastNow");
+    assert.deepEqual(await events(), [{type:"acceptCall"}]);
+    await click("#rejectCall");
+    assert.deepEqual(await events(), [{type:"stop"}]);
+  }
+  await state("waiting", { role:"viewer", peerName:"客厅的 MacBook Pro" });
+  assert.match(await page.textContent("#waitingTitle"), /客厅的 MacBook Pro/);
+  assert(!await page.isVisible("#incoming"));
   const verify = { role: "host", peer: "macOS", control: true, rift: true, fingerprint: "149F 00FA DF19" };
-  await state("verify", { ...verify, serverProbe: true });
+  await state("verify", { ...verify, peerName:"客厅的 MacBook Pro", serverProbe: true });
+  const anchor = await page.locator("#approve").boundingBox();
+  assert(anchor.y + anchor.height <= height + 1, JSON.stringify({platform,width,height,anchor}));
+  assert.equal(await page.textContent("#verify .peer"), "客厅的 MacBook Pro");
   assert(await page.isVisible("#stunInfo"));
   assert.match(await page.textContent("#stunInfo"), /Remote Server.*Reign.*IP 和 UDP 端口/);
   await state("verify", { ...verify, stun: "stun.example.net:3478" });
@@ -321,9 +407,9 @@ async function run(browser, platform, width, height) {
 }
 
 (async () => {
-  const browser = await engine.launch({ executablePath: process.env.BROWSER_BINARY });
+  const browser = await engine.launch({ executablePath: process.env.BROWSER_BINARY, ignoreDefaultArgs:["--hide-scrollbars"] });
   try {
-    for (const args of [["macOS", 1040, 700], ["iOS", 390, 844], ["Android", 320, 568], ["Windows", 844, 390]]) {
+    for (const args of [["macOS", 1040, 700], ["iOS", 390, 844], ["Android", 320, 568], ["Windows", 791, 324], ["Windows", 1186, 485]]) {
       await run(browser, ...args);
     }
     assert.deepEqual(errors, []);

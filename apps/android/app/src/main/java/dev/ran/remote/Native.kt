@@ -18,8 +18,10 @@ internal object Engine {
     private val api by lazy {
         Native.load("remote_core", RemoteCore::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
     }
-    fun start(context: android.content.Context) =
+    fun start(context: android.content.Context) {
         api.remote_start_at("Android", context.noBackupFilesDir.resolve("reign").absolutePath)
+        send(JSONObject().put("type", "machine").put("name", android.os.Build.MODEL))
+    }
     fun send(command: JSONObject) = api.remote_command(command.toString())
     fun send(type: String) = send(JSONObject().put("type", type))
     fun captureFailed(message: String) =

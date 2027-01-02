@@ -212,6 +212,9 @@ impl Pending {
         Ok(Account {
             client,
             user: profile.username,
+            scope: (profile.issuer, profile.sub),
+            incoming: None,
+            broadcast: false,
             tokens: Some(tokens),
             until,
         })
@@ -226,6 +229,8 @@ pub(super) struct Transfer {
     server: TrustedServer,
     access: String,
     until: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incoming: Option<crate::devices::Incoming>,
 }
 
 impl Transfer {
@@ -236,6 +241,9 @@ impl Transfer {
 
 pub(super) struct Account {
     pub user: String,
+    pub scope: (String, String),
+    broadcast: bool,
+    pub incoming: Option<crate::devices::Incoming>,
     client: NativeClient,
     tokens: Option<Tokens>,
     until: u64,
@@ -250,16 +258,33 @@ impl Account {
         self.tokens.is_none()
     }
 
+    pub fn listed(&self) -> bool {
+        !self.broadcast
+    }
+
+    pub fn primary(&self) -> bool {
+        self.tokens
+            .as_ref()
+            .is_some_and(|t| t.refresh_token().is_some())
+    }
+
     pub fn export(&self) -> Option<Transfer> {
         Some(Transfer {
             server: self.client.server().clone(),
             access: self.tokens.as_ref()?.access_token().secret().clone(),
             until: self.until,
+            incoming: None,
         })
     }
 
     pub async fn import(platform: &str, store: &Store, text: &str) -> Result<Self> {
         let t: Transfer = serde_json::from_str(text).context("无效的临时授权")?;
+        // A production upload extension must be answering a pending request.
+        // Only the isolated, in-memory integration client has no store.
+        ensure!(
+            t.incoming.is_some() || store.0.is_none(),
+            "没有待确认的观看请求"
+        );
         let remaining = t.until.saturating_sub(now());
         ensure!(
             (11..=910).contains(&remaining),
@@ -283,6 +308,9 @@ impl Account {
         Ok(Self {
             client,
             user: profile.username,
+            scope: (profile.issuer, profile.sub),
+            broadcast: t.incoming.is_some(),
+            incoming: t.incoming,
             tokens: Some(tokens),
             until: t.until,
         })

@@ -17,6 +17,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
     private var pendingFrame: Message?
     private var phase = ""
     private var controlling = false
+    private var hasIncoming = false
     private var stopCapture: (() -> Void)?
     private var listener: BroadcastPipe?
     private var pipe: BroadcastPipe?
@@ -65,6 +66,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         Task { [weak self] in
             await Task.detached(priority: .userInitiated) { Bridge.start() }.value
             guard let self, !self.closed else { return }
+            Bridge.send(["type": "machine", "name": UIDevice.current.name])
             self.installPage()
         }
     }
@@ -186,10 +188,10 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                 try pipe?.write(Data(fingerprint.utf8))
                 self.fingerprint = nil
             } catch { endBroadcast("请重新发起屏幕共享。") }
-        case "host" where phase == "idle" && listener == nil && pipe == nil:
+        case "acceptCall" where phase == "idle" && hasIncoming && listener == nil && pipe == nil:
             #if compiler(>=6.4) && canImport(ScreenCaptureKit)
             if #available(iOS 27.0, *) {
-                Bridge.send(["type": "host"])
+                Bridge.send(["type": "acceptCall"])
                 return
             }
             #endif
@@ -203,7 +205,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                 Bridge.send(["type": "link", "value": value])
             }
             present(scanner, animated: true)
-        case "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget", "join", "approve", "input", "rift":
+        case "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget", "connectDevice", "refreshDevices", "renameDevice", "approve", "input", "rift":
             if pipe == nil && listener == nil { Bridge.send(command) }
         default:
             break
@@ -217,6 +219,8 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                 phase = event["phase"] as? String ?? ""
                 if phase != "live" { pendingFrame = nil }
                 controlling = phase == "live" && event["role"] as? String == "viewer" && event["control"] as? Bool == true
+                hasIncoming = event["incoming"] is Message
+                if listener != nil && !hasIncoming { endBroadcast("对方已取消观看请求。") }
                 if phase != "idle" && (listener != nil || pipe != nil) { endBroadcast() }
                 if pipe == nil { emit(event) }
             case "frame":
@@ -299,7 +303,7 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
             let picker = BroadcastSheet()
             picker.isModalInPresentation = true
             picker.sheetPresentationController?.detents = [.medium(), .large()]
-            picker.cancel = { [weak self] in self?.endBroadcast() }
+            picker.cancel = { [weak self] in self?.stop() }
             sheet = picker
             present(picker, animated: true)
         } catch {

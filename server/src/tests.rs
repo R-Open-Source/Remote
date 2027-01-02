@@ -4,10 +4,10 @@ use route::{Bytes, CancellationToken, Map, Value};
 
 fn bootstrap() -> Bootstrap {
     let mut resources = Resources::default();
-    resources.data_version = 3;
+    resources.data_version = 4;
     resources.database = Some(DatabaseInfo {
         url: "postgresql://127.0.0.1:1/unused".to_string(),
-        schema_version: 1,
+        schema_version: 2,
     });
     resources.audit_enabled = true;
     resources.config = serde_json::from_value(serde_json::json!({
@@ -49,7 +49,7 @@ fn fixture() -> Remote {
 }
 
 fn operation(name: &str, session: &str) -> Open {
-    let (codec, protection) = if matches!(name, SIGNAL | OBSERVE) {
+    let (codec, protection) = if matches!(name, SIGNAL | OBSERVE | DEVICES) {
         (Codec::Json, Protection::Transport)
     } else {
         (Codec::Bytes, Protection::EndToEnd)
@@ -62,7 +62,14 @@ fn operation(name: &str, session: &str) -> Open {
         ("issuer".into(), "https://example.test".into()),
         ("sub".into(), "user1".into()),
         ("space_id".into(), "space1".into()),
-        ("grant_id".into(), "grant1".into()),
+        (
+            "grant_id".into(),
+            if session.starts_with("viewer") {
+                "other".into()
+            } else {
+                "grant1".into()
+            },
+        ),
         ("session_id".into(), session.into()),
         ("request_id".into(), "request".into()),
         ("client_id".into(), "remote-mobile".into()),
@@ -81,11 +88,15 @@ fn device(session: &str) -> Device {
     subject(&operation(SIGNAL, session)).unwrap()
 }
 
-fn join(role: Side) -> Join {
-    Join {
-        role,
-        code: "01234567".into(),
+fn missed_call() -> Dial {
+    Dial {
+        target: "0".repeat(64),
+        view_only: false,
     }
+}
+
+fn pair(registry: &Registry) -> (Signal, Signal) {
+    rooms::directory::pair(registry, &device("host"), &device("viewer")).unwrap()
 }
 
 #[tokio::test]
@@ -110,8 +121,7 @@ async fn validates_reign_context_and_rejects_weakened_protection() {
     let mut o = operation(SIGNAL, "host");
     o.context = None;
     assert_eq!(service.admit(&o).err(), Some(Code::Forbidden));
-    let _host = registry.join(device("host"), join(Side::Host)).unwrap();
-    let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
+    let (_host, viewer) = pair(registry);
     _host.approve();
     viewer.approve();
     let mut o = operation(RELAY, "host");
@@ -132,19 +142,19 @@ fn handshake_is_strict_and_server_events_cannot_be_forged() {
         r#"{"role":"guest","code":"01234567"}"#,
         r#"{"role":"viewer","code":12345678}"#,
     ] {
-        assert!(parse_object::<Join>(bad.as_bytes()).is_err());
+        assert!(parse_object::<Start>(bad.as_bytes()).is_err());
     }
-    for code in ["", "1234", "123456789", "1234-678", "１２３４"] {
-        let mut request = join(Side::Host);
-        request.code = code.into();
-        assert_eq!(
-            Registry::default().join(device("host"), request).err(),
-            Some(Code::InvalidArgument)
-        );
+    for old in [
+        r#"{"role":"host","code":"01234567"}"#,
+        r#"{"role":"viewer","code":"01234567"}"#,
+        r#"{"target":"one","request":"another"}"#,
+        r#"{"target":"one","space":"other"}"#,
+    ] {
+        assert!(parse_object::<Start>(old.as_bytes()).is_err());
     }
     for msg in [
         PAIRED,
-        WAITING,
+        r#"{"type":"waiting"}"#,
         PONG,
         r#"{"type":"paired","type":"peer"}"#,
         r#"["ping"]"#,
@@ -171,10 +181,7 @@ async fn observation_is_opted_in_approved_one_shot_and_belongs_to_the_signalling
     assert_eq!(service.admit(&o).err(), Some(Code::Unavailable));
     assert!(parse_object::<Observation>(br#"{"session":"s","endpoint":"10.0.0.1:8000"}"#).is_err());
     let r = &service.pairing.registry;
-    let host = r.join(device("host"), join(Side::Host)).unwrap();
-    let mut other = device("viewer");
-    other.grant = "other".into();
-    let viewer = r.join(other, join(Side::Viewer)).unwrap();
+    let (host, viewer) = pair(r);
     let mut probe = device("probe");
     assert!(r.observe(&probe, "host").is_err());
     host.advertise();
@@ -198,8 +205,7 @@ async fn observation_is_opted_in_approved_one_shot_and_belongs_to_the_signalling
 async fn relay_needs_both_approvals_and_explicit_service_permission() {
     let mut service = fixture();
     let registry = &service.pairing.registry;
-    let host = registry.join(device("host"), join(Side::Host)).unwrap();
-    let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
+    let (host, viewer) = pair(registry);
     let open = operation(RELAY, "viewer");
     assert_eq!(service.admit(&open).err(), Some(Code::Forbidden));
     host.approve();
@@ -215,23 +221,11 @@ async fn relay_needs_both_approvals_and_explicit_service_permission() {
 async fn one_participant_per_session_and_invite_cannot_be_reused() {
     let service = fixture();
     let registry = &service.pairing.registry;
-    let host = registry.join(device("host"), join(Side::Host)).unwrap();
-    assert!(!host.paired.is_cancelled());
-    assert_eq!(registry.relay(&device("host")).err(), Some(Code::Forbidden));
+    let (host, viewer) = pair(registry);
+    assert!(host.paired.is_cancelled() && viewer.paired.is_cancelled());
     assert_eq!(
-        registry.join(device("host"), join(Side::Viewer)).err(),
-        Some(Code::Conflict)
-    );
-    assert_eq!(
-        registry.join(device("other"), join(Side::Host)).err(),
-        Some(Code::Conflict)
-    );
-    let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
-    assert!(host.paired.is_cancelled());
-    assert!(viewer.paired.is_cancelled());
-    assert_eq!(
-        registry.join(device("extra"), join(Side::Viewer)).err(),
-        Some(Code::NotFound)
+        rooms::directory::pair(registry, &device("host"), &device("viewer")).err(),
+        Some(Code::Busy)
     );
     assert_eq!(
         registry.relay(&device("extra")).err(),
@@ -248,50 +242,22 @@ async fn one_participant_per_session_and_invite_cannot_be_reused() {
     drop(viewer);
     assert!(relay.revoked.is_cancelled());
     assert!(host.membership.stop.is_cancelled());
-    let fresh = registry.join(device("host"), join(Side::Host)).unwrap();
+    let (fresh, _peer) = pair(registry);
     drop(host);
     drop(relay);
     assert!(!fresh.membership.stop.is_cancelled());
 }
 
-#[test]
-fn simultaneous_viewers_cannot_both_claim_an_invite() {
-    let registry = Registry::default();
-    let _host = registry.join(device("host"), join(Side::Host)).unwrap();
-    let ready = std::sync::Barrier::new(2);
-    let replies = std::thread::scope(|scope| {
-        let claim = |session| {
-            ready.wait();
-            registry.join(device(session), join(Side::Viewer))
-        };
-        let a = scope.spawn(move || claim("a"));
-        let b = scope.spawn(move || claim("b"));
-        [a.join().unwrap(), b.join().unwrap()]
-    });
-    assert_eq!(replies.iter().filter(|r| r.is_ok()).count(), 1);
-    assert_eq!(
-        replies.iter().find_map(|r| r.as_ref().err()),
-        Some(&Code::NotFound)
-    );
-}
-
 #[tokio::test]
-async fn same_codes_are_isolated_and_relay_shutdown_cancels_only_its_own_pair() {
+async fn personal_spaces_are_isolated_and_relay_shutdown_cancels_only_its_pair() {
     let registry = Registry::default();
-    let host = registry.join(device("host"), join(Side::Host)).unwrap();
+    let (host, viewer) = pair(&registry);
     let mut other_host = device("host2");
     other_host.space.subject = "user2".into();
     let mut other_viewer = device("viewer2");
     other_viewer.space = other_host.space.clone();
-    assert_eq!(
-        registry
-            .join(other_viewer.clone(), join(Side::Viewer))
-            .err(),
-        Some(Code::NotFound)
-    );
-    let mut other = registry.join(other_host, join(Side::Host)).unwrap();
-    let other_peer = registry.join(other_viewer, join(Side::Viewer)).unwrap();
-    assert!(!host.paired.is_cancelled());
+    let (mut other, other_peer) =
+        rooms::directory::pair(&registry, &other_host, &other_viewer).unwrap();
     other_peer
         .port
         .send
@@ -299,7 +265,6 @@ async fn same_codes_are_isolated_and_relay_shutdown_cancels_only_its_own_pair() 
         .unwrap();
     assert_eq!(other.port.recv.recv().await.unwrap(), b"hello".as_slice());
 
-    let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
     host.approve();
     viewer.approve();
     let (one, from_host) = registry.relay(&device("host")).unwrap();
@@ -322,18 +287,6 @@ async fn same_codes_are_isolated_and_relay_shutdown_cancels_only_its_own_pair() 
     assert!(!other.membership.stop.is_cancelled());
 }
 
-#[tokio::test(start_paused = true)]
-async fn expired_invitations_cannot_be_redeemed_during_shutdown() {
-    let registry = Registry::default();
-    let host = registry.join(device("host"), join(Side::Host)).unwrap();
-    tokio::time::advance(rooms::INVITATION_TTL).await;
-    assert_eq!(
-        registry.join(device("late"), join(Side::Viewer)).err(),
-        Some(Code::NotFound)
-    );
-    assert!(!host.paired.is_cancelled());
-}
-
 #[tokio::test]
 #[ignore = "run tests/postgres.py with an isolated PostgreSQL cluster"]
 async fn postgres_lifecycle() {
@@ -347,7 +300,7 @@ async fn postgres_lifecycle() {
         assert_eq!(
             service
                 .pairing
-                .reserve(device("bad"), join(Side::Viewer), CancellationToken::new())
+                .reserve(device("bad"), missed_call(), CancellationToken::new())
                 .await
                 .err(),
             Some(Code::NotFound)
@@ -362,7 +315,7 @@ async fn postgres_lifecycle() {
     assert_eq!(
         service
             .pairing
-            .reserve(new, join(Side::Viewer), CancellationToken::new())
+            .reserve(new, missed_call(), CancellationToken::new())
             .await
             .err(),
         Some(Code::Busy)
@@ -372,7 +325,7 @@ async fn postgres_lifecycle() {
     assert_eq!(
         service
             .pairing
-            .reserve(other, join(Side::Viewer), CancellationToken::new())
+            .reserve(other, missed_call(), CancellationToken::new())
             .await
             .err(),
         Some(Code::NotFound)
@@ -384,11 +337,7 @@ async fn postgres_lifecycle() {
     assert_eq!(
         service
             .pairing
-            .reserve(
-                device("fresh"),
-                join(Side::Viewer),
-                CancellationToken::new()
-            )
+            .reserve(device("fresh"), missed_call(), CancellationToken::new())
             .await
             .err(),
         Some(Code::NotFound)
@@ -398,7 +347,7 @@ async fn postgres_lifecycle() {
     assert_eq!(
         service
             .pairing
-            .reserve(device("cancelled"), join(Side::Host), cancel)
+            .reserve(device("cancelled"), missed_call(), cancel)
             .await
             .err(),
         Some(Code::Cancelled)
@@ -412,7 +361,7 @@ async fn postgres_lifecycle() {
             let mut user = device(&format!("racer{i}"));
             user.space.id = "new-space".into();
             pairing
-                .reserve(user, join(Side::Viewer), CancellationToken::new())
+                .reserve(user, missed_call(), CancellationToken::new())
                 .await
                 .err()
         });
@@ -426,6 +375,7 @@ async fn postgres_lifecycle() {
         }
     }
     assert_eq!(misses, 10);
+    rooms::directory::check_history(&db, device("owner")).await;
     check_import(&db).await;
 
     sqlx::query("UPDATE reign_migrations SET checksum='corrupt'")
@@ -509,6 +459,7 @@ fn migration_requires_a_known_source_and_destination() {
         (1, 1, None, false),
         (2, 2, Some(1), true),
         (3, 3, Some(1), true),
+        (3, 4, Some(2), true),
         (2, 2, None, false),
         (3, 2, Some(1), false),
         (3, 3, Some(2), false),
@@ -549,11 +500,15 @@ fn policy_and_feature_negotiation_are_bounded() {
         assert!(!managed::valid_endpoint(bad));
     }
     let registry = Registry::new(1);
-    let host = registry.join(device("a"), join(Side::Host)).unwrap();
-    let mut other = join(Side::Host);
-    other.code = "23456789".into();
-    assert_eq!(registry.join(device("b"), other).err(), Some(Code::Busy));
-    let viewer = registry.join(device("c"), join(Side::Viewer)).unwrap();
+    let (host, viewer) = pair(&registry);
+    let mut other = device("other");
+    other.grant = "other-2".into();
+    let mut another = device("another");
+    another.grant = "another-2".into();
+    assert_eq!(
+        rooms::directory::pair(&registry, &other, &another).err(),
+        Some(Code::Busy)
+    );
     host.advertise();
     host.advertise();
     assert!(!viewer.negotiated());
@@ -576,13 +531,12 @@ async fn manifest_and_server_agree() {
         manifest["release"].as_str(),
         Some(env!("CARGO_PKG_VERSION"))
     );
-    let _host = registry.join(device("host"), join(Side::Host)).unwrap();
-    let viewer = registry.join(device("viewer"), join(Side::Viewer)).unwrap();
+    let (_host, viewer) = pair(registry);
     _host.approve();
     viewer.approve();
     assert_eq!(manifest["manifest_version"].as_integer(), Some(3));
     assert_eq!(manifest["min_reign"].as_str(), Some("0.5.1-pre.2"));
-    assert_eq!(manifest["data_version"].as_integer(), Some(3));
+    assert_eq!(manifest["data_version"].as_integer(), Some(4));
     assert_eq!(manifest["database"]["engine"].as_str(), Some("postgresql"));
     assert_eq!(
         manifest["migrate_from"]
@@ -591,7 +545,7 @@ async fn manifest_and_server_agree() {
             .iter()
             .map(|v| v.as_integer().unwrap())
             .collect::<Vec<_>>(),
-        [2]
+        [2, 3]
     );
     let clients: toml::Value = toml::from_str(include_str!("../clients.toml")).unwrap();
     let entries = clients["clients"].as_array().unwrap();
@@ -609,10 +563,10 @@ async fn manifest_and_server_agree() {
             ["profile", "offline_access", "remote:connect"]
         );
     }
-    assert_eq!(manifest["database"]["schema_version"].as_integer(), Some(1));
+    assert_eq!(manifest["database"]["schema_version"].as_integer(), Some(2));
     assert_eq!(manifest["audit"]["enabled"].as_bool(), Some(true));
     let operations = manifest["operations"].as_array().unwrap();
-    assert_eq!(operations.len(), 3);
+    assert_eq!(operations.len(), 4);
     for entry in operations {
         let mut o = operation(entry["name"].as_str().unwrap(), "host");
         if o.operation == OBSERVE {

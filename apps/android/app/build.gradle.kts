@@ -15,8 +15,8 @@ android {
         applicationId = namespace
         minSdk = 30
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.3.0-pre.3"
+        versionCode = 8
+        versionName = "0.4.0-pre.1"
         ndk { abiFilters.add("arm64-v8a") }
     }
     compileOptions {

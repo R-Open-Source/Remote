@@ -88,12 +88,12 @@ def run(tmp, lab, library, packaged):
         admin.login("admin", admin.password)
         reign.wait_for(admin, lambda page: "运行中" in page)
         # No new login command, file import, or direct address is given to Remote.
-        app.command("host")
-        waiting = app.wait("waiting", lambda e: bool(e.get("code")))
-        assert waiting["issuer"] == uri and len(waiting["code"]) == 8
+        app.command("refreshDevices")
+        listing = app.wait(
+            "idle", lambda e: e.get("directory") == "ready" and version() > old
+        )
+        assert listing["issuer"] == uri and not listing["devices"]
         assert version() > old
-        app.command("stop")
-        app.wait("idle")
         app.command("logout")
         assert not app.wait("offline")["message"]
         with OtherProcess(library, folder, "Android") as reopened:

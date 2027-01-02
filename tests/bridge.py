@@ -103,7 +103,9 @@ def _worker(pipe, library, folder, platform):
                 pipe.send(app.wait(args))
             elif method == "export":
                 ptr = lib.remote_export_login()
-                assert ptr
+                if not ptr:
+                    pipe.send(None)
+                    continue
                 try:
                     pipe.send(ctypes.string_at(ptr))
                 finally:
@@ -159,19 +161,35 @@ class OtherProcess:
 def extension(library, folder, admin, uri):
     with OtherProcess(library, folder, "iOS") as app:
         assert app.wait("offline")["savedAddress"] == uri
+        from devices import device, idle, login
+
+        app.command("machine", name="配对的 iPad")
         app.command("login", issuer=uri)
         app.authorize(admin, "remote-mobile")
-        grant = app.call("export")
-        assert set(json.loads(grant)) == {"server", "access", "until"}
-        assert "secret" not in grant.decode()
-        with OtherProcess(library, folder, "iOS") as uploader:
-            uploader.wait("offline")
-            uploader.call("import", grant)
-            assert uploader.wait("idle")["issuer"] == uri
-            uploader.command("host")
-            assert uploader.wait("waiting")["role"] == "host"
-            uploader.command("stop")
-            uploader.wait("idle")
+        idle(app)
+        assert app.call("export") is None
+        with OtherProcess(library, folder.parent / "caller", "Windows") as caller:
+            login(caller, admin, "测试端")
+            target = device(caller, "配对的 iPad", "online")
+            caller.command("connectDevice", id=target)
+            idle(app, lambda event: "incoming" in event)
+            grant = app.call("export")
+            assert set(json.loads(grant)) == {"server", "access", "until", "incoming"}
+            assert "secret" not in grant.decode()
+            with OtherProcess(library, folder, "iOS") as uploader:
+                uploader.wait("offline")
+                uploader.call("import", grant)
+                assert uploader.wait("idle")["issuer"] == uri
+                uploader.command("acceptCall")
+                assert (
+                    uploader.wait("verify")["fingerprint"]
+                    == caller.wait("verify")["fingerprint"]
+                )
+                uploader.command("stop")
+                uploader.wait("idle")
+                caller.wait("idle")
+            caller.command("logout")
+            caller.wait("offline")
         app.command("logout")
         assert not app.wait("offline")["message"]
     print(
@@ -186,7 +204,7 @@ def verify(admin, other_token, tmp, library):
     client = "remote-desktop" if sys.platform == "darwin" else "remote-mobile"
     command, wait = app.command, app.wait
     wait("offline")
-    command("host")
+    command("connectDevice", id="0" * 64)
     assert wait("offline")["message"]
     command("login", issuer=admin.origin)
     assert wait("offline")["message"]
@@ -217,31 +235,21 @@ def verify(admin, other_token, tmp, library):
         password=admin.password,
     )
     assert wait("idle")["user"] == "admin"
-    command("host")
-    code = wait("waiting", lambda e: bool(e.get("code")))["code"]
-    assert len(code) == 8 and code.isdigit()
+    command("ready")
+    assert "code" not in wait("idle", lambda event: event.get("directory") == "ready")
     admin.route(
         ("remote", "session.attach"),
-        {"role": "viewer", "code": code},
-        404,
+        {"role": "viewer", "code": "01234567"},
+        422,
         other_token,
         bidi=True,
     )
     admin.route(
-        ("remote", "session.attach"),
-        {"role": "viewer", "code": code},
-        status=401,
-        bidi=True,
+        ("remote", "session.attach"), {"target": "0" * 64}, status=401, bidi=True
     )
-    command("stop")
-    wait("idle")
-    command("host")
-    wait("waiting", lambda e: bool(e.get("code")))
-    command("stop")
-    wait("idle")
     command("logout")
     assert wait("offline")["message"] == ""
-    command("join", code=code)
+    command("connectDevice", id="0" * 64)
     assert wait("offline")["message"]
     print(
         "PASS  native Route pin, consent cancellation, stale approval rejected, account isolation, logout",
@@ -250,7 +258,7 @@ def verify(admin, other_token, tmp, library):
 
     def settings():
         data = (folder / "trust.json").read_text()
-        for sensitive in [admin.password, "access_token", "refresh_token", code]:
+        for sensitive in [admin.password, "access_token", "refresh_token", "01234567"]:
             assert sensitive not in data
         return json.loads(data)
 

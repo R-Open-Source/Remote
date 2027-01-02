@@ -2,18 +2,18 @@ manifest_version = 3
 app_id = "remote"
 service_id = "remote"
 name = "Remote 远程协助"
-release = "0.3.0-pre.3"
+release = "0.4.0-pre.1"
 min_reign = "0.5.1-pre.2"
 kind = "service"
 route_major = 1
 api_major = 1
-data_version = 3
-migrate_from = [2]
+data_version = 4
+migrate_from = [2, 3]
 isolation = "personal"
 
 [database]
 engine = "postgresql"
-schema_version = 1
+schema_version = 2
 backup_before_migration = true
 
 # Never write frames, input or live invitations to files or a cache.
@@ -38,7 +38,7 @@ max = 12
 
 [config.misses_per_minute]
 kind = "integer"
-label = "每个个人空间一分钟内允许的共享码错误次数"
+label = "每个个人空间一分钟内允许的无效设备请求次数"
 default = 10
 min = 1
 max = 60
@@ -55,7 +55,20 @@ default = true
 
 [[capabilities]]
 id = "connect"
-label = "配对同一账号的设备并中继加密数据，屏幕共享和控制需被控设备确认"
+label = "列出同一账号的设备并中继加密数据，屏幕共享和控制需被控设备确认"
+
+[[operations]]
+name = "devices.attach"
+mode = "bidi"
+codec = "json"
+protection = "transport"
+scope = "remote:connect"
+message_max = 32768
+idle_ms = 60000
+lifetime_ms = 3600000
+bytes_per_second = 131072
+deadline_ms = 5000
+retry = "never"
 
 [[operations]]
 name = "session.attach"

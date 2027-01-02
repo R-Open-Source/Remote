@@ -107,9 +107,9 @@ impl DirectoryCheckpoint for Checkpoint {
     }
 }
 
-fn read_state(path: &Path) -> Result<Settings> {
+fn read_state<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T> {
     let meta = match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
         other => other?,
     };
     ensure!(
@@ -174,14 +174,14 @@ impl Store {
         let lock = self.lock()?;
         let mut state = self.read()?;
         if edit(&mut state)? {
-            self.persist(&state, &lock)?;
+            self.persist("trust.json", &state, &lock)?;
         }
         Ok(())
     }
 
-    fn persist(&self, state: &Settings, _lock: &File) -> Result<()> {
+    fn persist(&self, file: &str, state: &impl Serialize, _lock: &File) -> Result<()> {
         let root = self.folder()?;
-        let path = root.join("trust.json");
+        let path = root.join(file);
         let mut out = tempfile::NamedTempFile::new_in(root)?;
         let bytes = Zeroizing::new(serde_json::to_vec(state)?);
         ensure!(bytes.len() <= 65536, "配对记录过大");
@@ -191,6 +191,31 @@ impl Store {
         #[cfg(unix)]
         File::open(root)?.sync_all()?;
         Ok(())
+    }
+
+    /// A separate record keeps older Remote clients able to read trust.json.
+    /// Never send the installation seed or a pairing private key to Reign.
+    pub fn identity(&self, rename: Option<&str>) -> Result<([u8; 32], String)> {
+        #[derive(Serialize, Deserialize)]
+        struct Identity {
+            seed: [u8; 32],
+            name: String,
+        }
+        let lock = self.lock()?;
+        let file = "device.json";
+        let saved: Option<Identity> = read_state(&self.folder()?.join(file))?;
+        let create = saved.is_none();
+        let mut identity = saved.unwrap_or_else(|| Identity {
+            seed: rand::random(),
+            name: String::new(),
+        });
+        if let Some(name) = rename {
+            identity.name = name.to_owned();
+        }
+        if create || rename.is_some() {
+            self.persist(file, &identity, &lock)?;
+        }
+        Ok((identity.seed, identity.name))
     }
 
     pub fn summary(&self) -> Result<(String, String, String)> {
@@ -294,7 +319,7 @@ impl Store {
             offer: link.pairing_file(),
         };
         if checkpoint.apply(&mut state, mark, true)? {
-            self.persist(&state, &lock)
+            self.persist("trust.json", &state, &lock)
                 .context("保存配对版本失败，已停止连接")?;
         }
         Ok(client)

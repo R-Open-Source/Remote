@@ -287,6 +287,14 @@ jobs:
             curl --proto '=https' -fsSL --retry 3 -o "$pre2" "$base/v0.3.0-pre.2/${pre2##*/}"
             sha256sum "$pre2"
             python3 -B tests/reign.py --service-only --update-from "$RUNNER_TEMP/pre2" --package-dir "$RUNNER_TEMP/current"
+            mkdir -p "$RUNNER_TEMP/pre3"
+            cp "$key" "$RUNNER_TEMP/pre3/publisher.pub"
+            pre3="$RUNNER_TEMP/pre3/remote-server-0.3.0-pre.3-$PLATFORM.reign"
+            curl --proto '=https' -fsSL --retry 3 -o "$pre3" "$base/v0.3.0-pre.3/${pre3##*/}"
+            sha256sum "$pre3"
+            python3 -B tests/reign.py --service-only --update-from "$RUNNER_TEMP/pre3" --package-dir "$RUNNER_TEMP/current"
+            python3 -B tests/devices.py --legacy --package-dir "$RUNNER_TEMP/pre3"
+            python3 -B tests/devices.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/lan.py --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/reign.py --service-only --managed --package-dir "$RUNNER_TEMP/current"
             python3 -B tests/directory_move.py --package-dir "$RUNNER_TEMP/current"
@@ -295,6 +303,7 @@ jobs:
             # Only test keys are generated on a runner. Only the ELF leaves it.
             export REMOTE_TEST_SERVER="$PWD/remote-server"
             python3 -B tests/lan.py
+            python3 -B tests/devices.py
             python3 -B tests/reign.py "${flags[@]}" --previous-sample "$previous"
             python3 -B tests/reign.py --service-only --managed
             python3 -B tests/directory_move.py

@@ -90,7 +90,7 @@ def exercise(admin, csrf, configure, data_fields, with_clients):
 
     def running():
         wait_for(admin, lambda html: "运行中" in html)
-        assert "PostgreSQL · 结构 1" in admin.call(page)
+        assert "PostgreSQL · 结构 2" in admin.call(page)
 
     def restore(point):
         admin.call(
@@ -106,7 +106,7 @@ def exercise(admin, csrf, configure, data_fields, with_clients):
             "op": "session.attach",
             "issuer": admin.origin,
             "token": grant,
-            "body": {"role": "viewer", "code": code},
+            "body": {"target": code * 8},
             "bidi": True,
         }
         proc = subprocess.run(
@@ -127,8 +127,8 @@ def exercise(admin, csrf, configure, data_fields, with_clients):
             if entry["source"] == "service" and entry["result"] == "success"
         }
         assert actions_seen >= {
-            ("session.invite", "session.attach"),
-            ("session.join", "session.attach"),
+            ("device.call", "session.attach"),
+            ("device.answer", "session.attach"),
             ("session.approve", "session.attach"),
             ("relay.attach", "relay.attach"),
         }

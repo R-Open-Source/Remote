@@ -1,6 +1,6 @@
-//! Durable state is limited to a short-lived failed-pairing budget per account.
-//! Authenticated sessions, pins, codes and data-plane keys never enter a backup.
-use crate::rooms::{Device, Join, Registry, Side, Signal};
+//! Persist the failed-pairing budget and recent device labels, never live
+//! presence, invitations, credentials, codes or data-plane keys.
+use crate::rooms::{Device, Dial, Registry, Signal};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reign_service::{
@@ -62,17 +62,24 @@ const SCHEMA_1: &str = "CREATE TABLE pairing_budget(
     PRIMARY KEY(issuer, subject, space_id)
 )";
 
+const SCHEMA_2: &str = "CREATE TABLE remote_devices(
+    issuer TEXT NOT NULL, subject TEXT NOT NULL, space_id TEXT NOT NULL,
+    device_id TEXT NOT NULL, name TEXT NOT NULL, platform TEXT NOT NULL,
+    last_login BIGINT NOT NULL,
+    PRIMARY KEY(issuer, subject, space_id, device_id)
+)";
+
 pub(super) fn validate_version(b: &Bootstrap) -> Result<Option<PreviousData>> {
     let resources = b.resources()?;
     ensure!(
-        resources.data_version == 3,
+        resources.data_version == 4,
         "unsupported Remote data format"
     );
     if let Some(old) = resources.previous {
         ensure!(
             matches!(
                 (old.manifest_version, old.data_version, old.schema_version),
-                (2, 2, Some(1)) | (3, 3, Some(1))
+                (2, 2, Some(1)) | (3, 3, Some(1)) | (3, 4, Some(2))
             ),
             "unknown prior Remote data format"
         );
@@ -81,9 +88,12 @@ pub(super) fn validate_version(b: &Bootstrap) -> Result<Option<PreviousData>> {
 }
 
 pub async fn database(b: &Bootstrap) -> Result<ServiceDb> {
-    let db = b.database(&[SCHEMA_1]).await?;
+    let db = b.database(&[SCHEMA_1, SCHEMA_2]).await?;
     // Do not report ready if an existing generation lost its business table.
     sqlx::query("SELECT issuer,subject,space_id,started,misses FROM pairing_budget LIMIT 0")
+        .execute(&db)
+        .await?;
+    sqlx::query("SELECT issuer,subject,space_id,device_id,name,platform,last_login FROM remote_devices LIMIT 0")
         .execute(&db)
         .await?;
     Ok(db)
@@ -185,16 +195,16 @@ impl Pairing {
     pub async fn reserve(
         &self,
         device: Device,
-        join: Join,
+        dial: Dial,
         cancelled: CancellationToken,
     ) -> route::Result<Signal> {
         if cancelled.is_cancelled() {
             return Err(Code::Cancelled);
         }
-        if join.role == Side::Host {
-            return self.registry.join(device, join);
+        if dial.target.len() != 64 || !dial.target.bytes().all(|ch| ch.is_ascii_hexdigit()) {
+            return Err(Code::InvalidArgument);
         }
-        self.viewer(device, join, cancelled)
+        self.viewer(device, dial, cancelled)
             .await
             .map_err(|_| Code::Internal)?
     }
@@ -202,7 +212,7 @@ impl Pairing {
     async fn viewer(
         &self,
         device: Device,
-        join: Join,
+        dial: Dial,
         cancelled: CancellationToken,
     ) -> Result<route::Result<Signal>> {
         let mut tx = self.db.begin().await?;
@@ -233,7 +243,7 @@ impl Pairing {
         if misses >= self.max_misses as i32 {
             return Ok(Err(Code::Busy));
         }
-        let result = self.registry.join(device.clone(), join);
+        let result = self.registry.dial(&device, &dial.target, dial.view_only);
         if matches!(result, Err(Code::NotFound)) {
             sqlx::query(
                 "INSERT INTO pairing_budget(issuer,subject,space_id,started,misses)

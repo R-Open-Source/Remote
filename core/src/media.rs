@@ -248,6 +248,7 @@ impl Session {
         );
         if !host {
             ensure!(!control || self.state["peer"] != "iOS", "iOS 仅支持观看");
+            ensure!(!control || self.state["viewOnly"] != true, "本次只允许观看");
             ensure!(!rift || control, "Rift 权限无效");
             self.state["control"] = control.into();
             self.state["rift"] = rift.into();

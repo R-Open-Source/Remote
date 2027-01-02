@@ -1,7 +1,7 @@
 //! Reign remains the authority for the whole session, even after direct
 //! connectivity has been established. Dropping the control flow drops media.
 mod paths;
-use crate::{Connectivity, Session};
+use crate::{Connectivity, Session, devices::Target};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reign_client::route;
@@ -19,7 +19,6 @@ use tokio::{
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Signal {
-    Waiting,
     Paired,
     Pong {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,36 +128,50 @@ impl Observation {
     }
 }
 
+pub(super) async fn operations(conn: &Connection) -> Result<Vec<serde_json::Value>> {
+    let list = Open::new(
+        "core",
+        1,
+        "services.list",
+        Mode::Unary,
+        Codec::Json,
+        Protection::Transport,
+        5000,
+    );
+    let available: serde_json::Value = serde_json::from_slice(&conn.unary(list, "{}").await?)?;
+    let operations = available["services"]
+        .as_array()
+        .and_then(|services| {
+            services
+                .iter()
+                .find(|s| {
+                    s["service_id"] == "remote" && s["api_major"] == 1 && s["status"] == "ready"
+                })?
+                .get("operations")?
+                .as_array()
+        })
+        .context("请检查 Reign 服务中心的 Remote 服务和当前授权")?;
+    let supports = |name: &str| operations.iter().any(|o| o == name);
+    ensure!(
+        supports("session.attach") && supports("relay.attach"),
+        "请检查 Reign 服务中心的 Remote 服务和当前授权"
+    );
+    Ok(operations.clone())
+}
+
 impl Session {
-    pub async fn run(&mut self, conn: &Connection, host: bool, code: String) -> Result<()> {
-        let list = Open::new(
-            "core",
-            1,
-            "services.list",
-            Mode::Unary,
-            Codec::Json,
-            Protection::Transport,
-            5000,
-        );
-        let available: serde_json::Value = serde_json::from_slice(&conn.unary(list, "{}").await?)?;
-        let operations = available["services"]
-            .as_array()
-            .and_then(|services| {
-                services
-                    .iter()
-                    .find(|s| {
-                        s["service_id"] == "remote" && s["api_major"] == 1 && s["status"] == "ready"
-                    })?
-                    .get("operations")?
-                    .as_array()
-            })
-            .context("请检查 Reign 服务中心的 Remote 服务和当前授权")?;
-        let supports = |name: &str| operations.iter().any(|o| o == name);
-        ensure!(
-            supports("session.attach") && supports("relay.attach"),
-            "请检查 Reign 服务中心的 Remote 服务和当前授权"
-        );
-        if !supports("udp.observe") {
+    pub async fn run(
+        &mut self,
+        conn: &Connection,
+        target: Target,
+        listing: Option<route::Stream>,
+    ) -> Result<()> {
+        let host = target.host();
+        if !operations(conn)
+            .await?
+            .iter()
+            .any(|item| item == "udp.observe")
+        {
             self.observation = None;
         }
         let open = Open::new(
@@ -180,11 +193,7 @@ impl Session {
             )
             .await
             .context("无法加入 Remote，请检查 Reign 服务中心和账号授权")?;
-        stream
-            .send(serde_json::to_vec(
-                &json!({"role":self.state["role"],"code":code}),
-            )?)
-            .await?;
+        stream.send(serde_json::to_vec(&target.payload())?).await?;
         // Old services treat this as a normal heartbeat. A v2 service offers
         // sealed negotiation only when both participants opted in.
         if self.network != Connectivity::Legacy {
@@ -209,9 +218,9 @@ impl Session {
                     }
                     msg = rx.recv() => {
                         let raw = msg.map_err(|e| match e {
-                            route::Code::NotFound => anyhow::anyhow!("共享码无效、已被使用或不属于当前账号"),
-                            route::Code::Busy => anyhow::anyhow!("请求过于频繁，请稍后再试"),
-                            route::Code::Deadline => anyhow::anyhow!("共享码已过期，请重新发起"),
+                            route::Code::NotFound => anyhow::anyhow!("设备已离线或请求已取消"),
+                            route::Code::Busy | route::Code::Conflict => anyhow::anyhow!("设备正忙，请稍后再试"),
+                            route::Code::Deadline => anyhow::anyhow!("对方没有响应，连接请求已超时"),
                             route::Code::Revoked | route::Code::Unauthenticated => anyhow::anyhow!("对方已离开或 Reign 授权失效，会话已结束"),
                             _ => anyhow::anyhow!("Reign 连接已断开或对方已结束共享")
                         })?.context("会话已结束")?;
@@ -227,18 +236,13 @@ impl Session {
             }
         };
         let session = async {
-            if host {
-                ensure!(
-                    matches!(signal.recv().await?, Signal::Waiting),
-                    "共享码注册失败"
-                );
-                self.state["code"] = code.into();
-                self.ui.state(&self.state, "waiting", "等待对方输入共享码");
-            }
             ensure!(
                 matches!(signal.recv().await?, Signal::Paired),
                 "未找到共享设备"
             );
+            // Both signalling streams now own the room. Idle presence is
+            // no longer needed, even if the session survives a path switch.
+            drop(listing);
             let pair = timeout(Duration::from_secs(120), self.verify(&mut signal, host))
                 .await
                 .context("核对超时，已取消本次共享")??;
@@ -371,6 +375,9 @@ impl Session {
         };
         ensure!(
             other_host != host
+                && self.state["peer"]
+                    .as_str()
+                    .is_none_or(|expected| expected.is_empty() || expected == peer_platform)
                 && matches!(
                     peer_platform.as_str(),
                     "macOS" | "Windows" | "iOS" | "Android"
@@ -387,11 +394,12 @@ impl Session {
         } else {
             fingerprint(&peer, &local_cert)
         };
-        let capable = if host {
-            platform != "iOS"
-        } else {
-            peer_platform != "iOS"
-        };
+        let capable = self.state["viewOnly"] != true
+            && if host {
+                platform != "iOS"
+            } else {
+                peer_platform != "iOS"
+            };
         self.state["serverProbe"] = (self.observation.is_some()
             && policy.as_ref().is_some_and(|p| p.stun.is_empty()))
         .into();

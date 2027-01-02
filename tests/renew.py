@@ -10,6 +10,7 @@ from pathlib import Path
 
 import reign
 from bridge import Bridge, OtherProcess
+from devices import device
 
 
 def run(tmp, admin, lab):
@@ -33,6 +34,7 @@ def run(tmp, admin, lab):
 def exercise(host, viewer, admin, lab):
     for app, client in [(host, "remote-mobile"), (viewer, "remote-desktop")]:
         app.wait("offline")
+        app.command("machine", name=client)
         app.command("login", issuer=admin.route_uri)
         pin = app.wait("trust")
         assert pin["serverPin"] == admin.pin
@@ -40,9 +42,8 @@ def exercise(host, viewer, admin, lab):
         app.authorize(admin, client)
     assert lab.query("SELECT count(*) FROM grants") == "2"
     before = lab.query("SELECT min(access_expires) FROM grants")
-    host.command("host")
-    code = host.wait("waiting", lambda e: bool(e.get("code")))["code"]
-    viewer.command("join", code=code)
+    target = device(viewer, "remote-mobile", "online")
+    viewer.command("connectDevice", id=target, viewOnly=True)
     assert host.wait("verify")["fingerprint"] == viewer.wait("verify")["fingerprint"]
     host.command("approve", control=False, rift=False)
     viewer.command("approve")

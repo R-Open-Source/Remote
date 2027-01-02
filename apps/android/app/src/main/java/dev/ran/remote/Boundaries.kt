@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 internal object Boundaries {
     const val home = "https://remote.invalid/"
     private val commands = setOf("ready", "scan", "discoverLan", "cancelLan", "login", "link", "confirmLink", "trust", "authenticate", "deviceKey", "forget",
-        "logout", "join", "host", "approve", "input", "stop", "rift")
+        "connectDevice", "refreshDevices", "renameDevice", "logout", "approve", "input", "stop", "rift")
 
     fun allowCommand(type: String) = type in commands
 
