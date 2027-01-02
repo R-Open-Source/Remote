@@ -75,7 +75,7 @@ done
 echo "No rendered Reign sign-in view with a working native bridge" >&2
 xcrun simctl io "$device" screenshot dist/ios-simulator.png || true
 # Keep failure reports narrow. No raw crash dumps, application state or environment.
-xcrun simctl spawn "$device" log show --last 4m --style compact \
+xcrun simctl spawn "$device" log show --last 12m --style compact \
     --predicate 'eventMessage CONTAINS "RemoteLaunch:" OR ((process == "SpringBoard" OR process == "runningboardd") AND eventMessage CONTAINS "io.github.ayasukaran.remote" AND (eventMessage CONTAINS[c] "termination" OR eventMessage CONTAINS[c] "watchdog" OR eventMessage CONTAINS[c] "exit"))' \
     | tail -25 || true
 python3 - <<'PY'

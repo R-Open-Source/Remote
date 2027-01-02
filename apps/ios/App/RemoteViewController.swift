@@ -77,12 +77,16 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "remote")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        web = WKWebView(frame: .zero, configuration: config)
+        // Start WebKit with the visible viewport. A cold simulator can run
+        // the first navigation before a zero-sized view's first layout pass.
+        view.layoutIfNeeded()
+        let area = view.safeAreaLayoutGuide
+        let initial = area.layoutFrame.isEmpty ? view.bounds : area.layoutFrame
+        web = WKWebView(frame: initial, configuration: config)
         web.navigationDelegate = self
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(web, belowSubview: startup)
-        let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             web.topAnchor.constraint(equalTo: area.topAnchor),
             web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
@@ -102,6 +106,11 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
     @objc private func loadPage() {
         guard !closed else { return }
         showProgress()
+        view.layoutIfNeeded()
+        guard web.window != nil, !web.bounds.isEmpty else {
+            loadFailed()
+            return
+        }
         loadTimer?.invalidate()
         loadTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.loadFailed() }
@@ -250,6 +259,8 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
         if ProcessInfo.processInfo.arguments.contains("--check-ui"),
            payload["phase"] as? String == "offline" {
             traceLaunch("received offline state")
+            let visible = web.window != nil && !web.isHidden && !web.bounds.isEmpty
+                && web.frame.intersects(view.bounds)
             web.callAsyncJavaScript("""
                 window.remoteEvent(payload);
                 const logo = document.querySelector('.brand img');
@@ -258,14 +269,17 @@ final class RemoteViewController: UIViewController, WKNavigationDelegate,
                 const button = document.querySelector('#signin .primary');
                 const field = document.querySelector('#issuer');
                 const scan = document.querySelector('#scanCode');
+                const rect = button.getBoundingClientRect();
+                const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
                 return payload.message === '' && payload.platform === 'iOS'
+                    && button.contains(hit) && document.getElementById('loginDisplayClip')?.localName === 'clipPath'
                     && scan.getBoundingClientRect().width > 0 && scan.getAttribute('aria-label').includes('扫描')
                     && document.getElementById('searchLan').getBoundingClientRect().width > 0
                     && logo.naturalWidth > 0 && document.styleSheets.length > 0
                     && field.getBoundingClientRect().width > 0 && !field.value && !field.placeholder
                     && button.getBoundingClientRect().height > 0 && button.textContent.includes('继续');
                 """, arguments: ["payload": payload], in: nil, in: .page) { result in
-                let passed = (try? result.get() as? Bool) == true
+                let passed = visible && (try? result.get() as? Bool) == true
                 let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? Data((passed ? "ready" : "failed").utf8)

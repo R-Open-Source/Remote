@@ -35,6 +35,25 @@ async function run(browser, platform, width, height) {
     }
   }, platform);
   await page.goto(index);
+  // Inline SVG references are resolved against the entire document, even
+  // when their definitions live in different views.
+  assert.deepEqual(await page.evaluate(() => {
+    const issues = [];
+    const ids = new Set();
+    for (const {id} of document.querySelectorAll("[id]")) {
+      if (ids.has(id)) issues.push("duplicate " + id);
+      ids.add(id);
+    }
+    for (const node of document.querySelectorAll("[clip-path]")) {
+      const clip = node.getAttribute("clip-path").match(/^url\(#(.+)\)$/)?.[1];
+      if (document.getElementById(clip)?.localName !== "clipPath") issues.push("invalid clip " + clip);
+    }
+    for (const use of document.querySelectorAll('svg use[href^="#"]')) {
+      const id = use.getAttribute("href").slice(1);
+      if (!ids.has(id)) issues.push("missing " + id);
+    }
+    return issues;
+  }), []);
   const events = () => page.evaluate(() => window.sent.splice(0));
   const click = selector => page.locator(selector).click();
   const state = (phase, data = {}) => page.evaluate(values => window.remoteEvent(values),
