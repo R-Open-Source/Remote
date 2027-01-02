@@ -2,11 +2,13 @@
 
 在登录页点「搜索局域网」选择地址，或粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
 
-下载并运行 [Remote-Online-windows-x86_64-Setup.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64-Setup.exe)。安装向导支持中文和英文，仅为当前用户安装，通过开始菜单启动，在系统应用列表中卸载。此预发布包未做 Authenticode 签名，请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS)。也可解压完整的 `Remote-Online-windows-x86_64.zip`，运行其中的 `Remote.exe`。应用包含 .NET 运行环境，网页控件使用本机的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序使用普通用户权限。共享只覆盖本机主屏幕，Windows 安全桌面、UAC 和更高完整性级别的窗口可能无法查看或操作。
+下载并运行 [Remote-Online-windows-x86_64-Setup.exe](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/Remote-Online-windows-x86_64-Setup.exe)。安装向导支持中文和英文，仅为当前用户安装，通过开始菜单启动，在系统应用列表中卸载。此预发布包未做 Authenticode 签名，请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/SHA256SUMS)。也可解压完整的 `Remote-Online-windows-x86_64.zip`，运行其中的 `Remote.exe`。应用包含 .NET 运行环境，网页控件使用本机的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。程序使用普通用户权限。共享只覆盖本机主屏幕，Windows 安全桌面、UAC 和更高完整性级别的窗口可能无法查看或操作。
 
 两端登录同一个 Reign 账号。一端生成共享码，另一端输入共享码。核对双方指纹后，在共享端选择是否允许输入和打开 Rift。共享期间可以从界面或右键单击通知区域的 Remote 图标停止共享。锁屏、注销、远程桌面断开或界面进程异常也会通知核心停止会话。
 
 ## 安装位置
+
+使用 [Windows 安装向导修订版](https://github.com/R-Open-Source/Remote/releases/tag/v0.3.0-pre.3.1) 时，点「浏览」选择 `D:\Software`，返回后会直接显示 `D:\Software\ROpenSource\Remote`。已经选到 `ROpenSource` 或它下面的 `Remote` 时无须再次添加目录。手动输入的路径在点「下一步」时补全。若目标目录已存在但无法确认是原安装，请先检查其中的文件。
 
 安装器先核对当前用户的 Remote 卸载登记与实际程序。已安装的旧版或自选目录原地升级，旧目录 `%LOCALAPPDATA%\Programs\Remote` 也可识别。新安装会检查 Rime、Rift 的登记和程序，复用它们已有的 `ROpenSource` 上级目录，分别保留各自的应用子目录。没有现成目录时，默认使用 `%LOCALAPPDATA%\Programs\ROpenSource\Remote`。卸载只清理 Remote 安装的文件，保留其他应用和用户数据。
 

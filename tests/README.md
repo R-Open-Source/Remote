@@ -69,6 +69,14 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 
 签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
 
+## 0.3.0-pre.3.1 Windows 安装向导
+
+[Windows 安装测试](https://github.com/R-Open-Source/Remote/actions/runs/53329928006/job/165157843109)使用已发布的 0.3.0-pre.3 Windows ZIP，核对 SHA-256 后重新封装。客户端版本不变。
+
+- 在中文向导的「浏览」对话框中分别选择已有的 Rime 目录、`ROpenSource` 和其上级 `Software`。返回后检查目录框已经显示完整的 `Software\ROpenSource\Remote`。
+- 创建一个未登记的目标目录，确认真实目标路径触发警告，选择「否」并移除空测试目录。分别用浏览选择和手动输入父目录，点击「下一步」并返回，检查路径完整且没有父目录警告。
+- 通过 `/DIR` 分别指定父目录、套件目录、Rime 目录和目标目录，实际安装并校验注册表及所有文件。另测旧版默认目录、自选目录、复用 Rime 或 Rift 的安装目录、中英文启动及卸载保留用户文件。
+
 ## 0.3.0-pre.3 预发布验收
 
 [构建源码](https://github.com/R-Open-Source/Remote/commit/789ed0616ae3324f8fa8137a86914a8874463e80)使用 Reign 0.5.2-pre.1 SDK。Reign 0.5.1-pre.2 和 Remote Server 0.3.0-pre.2 也通过了隔离环境中的发现、首次指纹核对、登录与退出测试。

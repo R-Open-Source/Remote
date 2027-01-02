@@ -17,11 +17,11 @@ Remote 用于同一个 Reign 账号下的两台设备互相协助。被控端生
 | 设备 | 作为主控端 | 作为被控端 | 客户端 |
 | --- | --- | --- | --- |
 | macOS 13+，Apple Silicon | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装包 PKG](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.pkg) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.zip) · [构建](apps/macos/README.md) |
-| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64.zip) · [构建](apps/windows/README.md) |
+| Windows x64 | 键鼠、文本、操作目标桌面的 Rift | 主屏、键鼠、文本、打开 Rift | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/Remote-Online-windows-x86_64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64.zip) · [构建](apps/windows/README.md) |
 | Android 11+，ARM64 | 触控、软键盘、操作目标桌面的 Rift | 系统录屏、单指手势、系统导航及部分文本框输入 | [调试签名 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-android-aarch64.apk) · [构建](apps/android/README.md) |
 | iPhone / iPad，iOS 17+ | 触控、软键盘、操作目标桌面的 Rift | 经系统授权共享画面，只允许观看 | [待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.ipa) · [签名与构建](apps/ios/README.md) |
 
-Windows 新安装默认放在 `%LOCALAPPDATA%\Programs\ROpenSource\Remote`，优先复用 Rime 或 Rift 已有的 `ROpenSource` 目录。macOS 新安装位于 `/Applications/ROpenSource/Remote.app`。两个系统都会先检查旧版 Remote 并原地更新。Windows 安装向导未做 Authenticode 签名，macOS 应用为本地签名，PKG 未签名、未经公证。
+[Windows 安装向导修订版](https://github.com/R-Open-Source/Remote/releases/tag/v0.3.0-pre.3.1)在选择目录后显示完整安装路径。新安装默认放在 `%LOCALAPPDATA%\Programs\ROpenSource\Remote`，优先复用 Rime 或 Rift 已有的 `ROpenSource` 目录。macOS 新安装位于 `/Applications/ROpenSource/Remote.app`。两个系统都会先检查旧版 Remote 并原地更新。Windows 安装向导未做 Authenticode 签名，macOS 应用为本地签名，PKG 未签名、未经公证。
 
 iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸或按键。IPA 含主应用与广播扩展，两者都需要开发者签名和同一个 App Group，不能直接安装。iOS 17–26 使用 ReplayKit 广播扩展。源码另有 iOS 27 的 ScreenCaptureKit 分支，需使用 iOS 27 SDK 和 Swift 6.4 或更新版本重新构建。详见 [Apple 的屏幕共享说明](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 和 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。
 
@@ -36,6 +36,8 @@ iOS 作为被控端时，Remote 只共享画面，不向其他应用发送触摸
 Remote 0.3.0-pre.3 的 Reign 发布者公钥为 `LbJTVI0KrXA-8andsTTRv1SEl88T_n5j09bBAjDYIGk`。如有之前保存的公钥，请与其核对。
 
 ## 登录与授权
+
+日常远控时，两台设备连接同一台 Reign，登录同一账号，再用[一次性共享码](#连接与操作)连接。「设备配对」用于导入管理员为本机签发的 Reign 入口配置，仅在使用设备专属链接或永久 ID 时需要。
 
 ### 搜索局域网
 

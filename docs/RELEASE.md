@@ -1,4 +1,12 @@
-# Remote 0.3.0-pre.3 · 预发布版
+# Remote 0.3.0-pre.3.1 · Windows 安装向导修订版
+
+**本次只更新 Windows 安装向导。** [下载修订版 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/Remote-Online-windows-x86_64-Setup.exe) · [核对 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/SHA256SUMS)
+
+点击「浏览」选择 `D:\Software` 后，向导会立即显示 `D:\Software\ROpenSource\Remote`。手动输入时，点击「下一步」会先补全路径，再检查目标目录。父目录已存在不会触发提示，遇到无法识别的已有目标目录时仍会要求确认。
+
+此修订版沿用 [0.3.0-pre.3](https://github.com/R-Open-Source/Remote/releases/tag/v0.3.0-pre.3) 的客户端，已正常安装的用户无需重装。其他平台和服务端沿用原版附件。[查看中文安装向导、升级和卸载测试](https://github.com/R-Open-Source/Remote/actions/runs/53329928006/job/165157843109)。
+
+## 0.3.0-pre.3 功能
 
 **地址框默认留空。** 点「搜索局域网」选择 Reign，或从下拉菜单选回上次连接。手机端可用扫码图标扫描二维码或从图片识别。
 
@@ -8,12 +16,12 @@
 
 | 平台 | 下载 | 安装说明 |
 | --- | --- | --- |
-| Windows x64 | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64.zip) | 当前用户安装，需 WebView2，未做 Authenticode 签名 |
+| Windows x64 | [安装向导 EXE](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3.1/Remote-Online-windows-x86_64-Setup.exe) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-windows-x86_64.zip) | 当前用户安装，需 WebView2，未做 Authenticode 签名 |
 | macOS 13+ Apple Silicon | [系统安装包 PKG](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.pkg) · [便携 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.zip) | 应用为本地签名，PKG 未签名、未经公证 |
 | Android 11+ ARM64 | [安装包 APK](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-android-aarch64.apk) | 调试签名。录屏需要系统授权，控制另需辅助功能 |
 | iPhone / iPad，iOS 17+ | [待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.ipa) · [设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.zip) | 不能直接安装。主应用和广播扩展均需[开发者签名和 App Group](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/apps/ios/README.md)。被控时只允许观看 |
 
-[全部附件的 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS) · [四端图标资源](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-icons.zip)
+[原版附件的 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS) · [四端图标资源](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-icons.zip)
 
 ## 安装与升级
 
@@ -30,6 +38,6 @@
 
 双方确认后优先尝试 Route QUIC 直连和 UDP 打洞，直连失败时按策略使用加密中继。保持 `stun_server` 为空即可复用 Reign 的原 UDP 端口。
 
-[安装与使用](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/README.md) · [服务管理](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/server/README.md) · [连接协议](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/link/README.md) · [验证方法](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/tests/README.md)
+[安装与使用](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/README.md) · [服务管理](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/server/README.md) · [连接协议](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/link/README.md) · [验证方法](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3.1/tests/README.md)
 
 源码按 [AGPL-3.0-only](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/LICENSE) 发布，附 [Route 链接例外](https://github.com/R-Open-Source/Remote/blob/v0.3.0-pre.3/ROUTE-EXCEPTION)。[Route SDK v1.0.0-pre.3](https://github.com/R-Open-Source/Route-SDK/releases/tag/v1.0.0-pre.3) 的运行库条款和第三方声明随附件提供。
