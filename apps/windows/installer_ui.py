@@ -121,7 +121,15 @@ def check_wizard(setup, version, parent):
                 raise RuntimeError("Unexpected setup process")
 
         def modal():
-            return next((h for h in visible() if h != wizard and pid(h) == owner), None)
+            # Inno's extra Delphi TApplication window is always visible.
+            return next(
+                (
+                    h
+                    for h in visible()
+                    if pid(h) == owner and kind(h) in ("TSelectFolderForm", "#32770")
+                ),
+                None,
+            )
 
         edit = control(wizard, edits)
         for selected in (target.parent / "Rime", target.parent, parent):
@@ -138,10 +146,13 @@ def check_wizard(setup, version, parent):
         target.mkdir()
         click(wizard, "下一步")
         warning = wait(modal, "No warning for an existing destination")
-        if "文件夹已存在" not in text(warning) or not any(
-            str(target) in text(h) for h in visible(warning)
-        ):
-            raise RuntimeError("Unexpected existing-folder warning")
+        wait(
+            lambda: (
+                "文件夹已存在" in text(warning)
+                and any(str(target) in text(h) for h in visible(warning))
+            ),
+            "Unexpected existing-folder warning",
+        )
         click(warning, "否")
         wait(lambda: not modal(), "Could not decline install")
         target.rmdir()
