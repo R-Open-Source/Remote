@@ -1,6 +1,6 @@
 # 用临时 Reign 验证 Remote
 
-需要 [Reign 0.5.2-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.2-pre.1)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
+需要 [Reign 0.5.4-pre.1 源码](https://github.com/R-Open-Source/Reign/tree/v0.5.4-pre.1)、Python 3.11 以上、PostgreSQL 17 或 18 的服务端和客户端工具，以及 Rust 工具链。将 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore` 放在 PATH 中，以非 root 用户运行。测试使用 Reign 的 `tests/e2e.py` 和 `tests/services.py`。在 Remote 根目录执行，使用 Cargo 默认输出目录。可用 `REMOTE_TEST_REIGN` 显式指定受信任的本地 Reign 源码目录，或用 `REMOTE_TEST_SERVER` 指定该架构下自己构建的服务程序。Linux 构建任务用后者直接验证即将交给签名机的静态程序。
 
 ```sh
 cargo build --locked --manifest-path ../Reign/Cargo.toml -p reign -p reign-package -p reign-portal --bins
@@ -10,6 +10,7 @@ cargo build --locked -p remote-core --lib
 cargo build --locked -p remote-core --example probe
 python3 -B tests/postgres.py
 python3 -B tests/lan.py
+python3 -B tests/devices.py
 python3 -B tests/directory_move.py
 python3 -B tests/links.py
 python3 -B tests/reign.py --with-bridge
@@ -20,12 +21,14 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 
 测试使用 Reign 的 `pg.Lab` 在临时目录内创建隔离的 PostgreSQL 集群、发布测试密钥、服务包和本地测试账号。无需 S3。它使用随机回环端口，屏蔽已有的 `REIGN_*` 部署配置，在结束时关闭自己的进程并清理临时目录。Reign 在每次安装前输出「服务包校验失败」是预期结果，脚本先验证被改动的包会遭到拒绝，再安装有效签名包。
 
-- 安装后检查受管服务的双向 TLS 注册及健康状态，分别完成桌面端和移动端的 OAuth PKCE 授权，验证同一账号共享个人空间，另一账号不能指定该空间。缺少权限、降低中继保护级别、错误的信令格式和无效配对码均须失败。
+- 安装后检查受管服务的双向 TLS 注册及健康状态，分别完成桌面端和移动端的 OAuth PKCE 授权，验证同一账号共享个人空间，另一账号不能指定该空间。缺少权限、降低中继保护级别、错误的信令格式和无效目标均须失败。
+- `tests/devices.py` 使用独立原生进程验证同一账号设备列表、在线状态、改名、另一账号隔离、拒绝、重试、双方确认、仅观看、iOS 广播扩展交接、退出离线和重登去重。加 `--package-dir dist` 可直接测发布包。使用 `--legacy --package-dir /path/to/pre3` 可验证新客户端识别旧服务后不回退到共享码。
+- `cargo test --locked -p remote-core --lib quick::` 验证临时目录中的发现文件、无地址和无凭据、账号隔离与清理，以及回环 Route 主机上的拒绝、批准、请求替换、伪造回答和不支持时的处理。
 - `tests/links.py` 用 Reign 现场签发通用链接与设备专属链接。核对确认前取消、无效片段、替换证书、错误设备、版本回退、重启恢复和在线目录防降级。在 macOS 上还会调用 iOS 的 Vision 识别代码，分别读取两种原始 PNG。
 - `--with-bridge` 使用原生 C 接口验证错误指纹、拒绝授权、过期请求标识、账号隔离、连续共享、原生撤销和离线与在线设备配对。独立进程重读永久 ID 和版本记录，测试 iOS 上传扩展只经私有通道收到短期授权。目录更新和撤销均通过 Reign 管理命令完成。
 - `--portal` 为管理后台和兼容性用例创建独立的临时管理入口。Remote 本身始终直连 Route，另一次测试完全不启动 Portal。
-- `tests/postgres.py` 验证并发首次输错共享码、按账号分区、计数过期、结构摘要、257 行跨批导入和最后一批失败时整个事务回滚。该测试在常规 cargo test 中标记为 ignored，脚本为其提供新建的临时库。
-- `tests/directory_move.py` 在客户端保持登录期间停止旧 Route 监听，启动同一服务的新端口，验证原端口确实已关闭。随后仅凭永久 ID 申请共享码，核对版本递增、重启后重新登录以及配对记录中没有解密后的目标地址。可指定 `--package-dir dist` 验证签名包。
+- `tests/postgres.py` 验证并发请求不存在的设备、按账号分区、计数过期、结构摘要、257 行跨批导入和最后一批失败时整个事务回滚。该测试在常规 cargo test 中标记为 ignored，脚本为其提供新建的临时库。
+- `tests/directory_move.py` 在客户端保持登录期间停止旧 Route 监听，启动同一服务的新端口，验证原端口确实已关闭。随后仅凭永久 ID 刷新设备列表，核对版本递增、重启后重新登录以及配对记录中没有解密后的目标地址。可指定 `--package-dir dist` 验证签名包。
 - `python3 -B tests/renew.py` 在两个独立进程运行实时续期测试，约需 16 分钟。每 15 秒检查一次合成帧，跨过 900 秒的原令牌寿命，检查两个授权各轮换一次、连接继续可用、退出后授权归零。可用 `REMOTE_TEST_LIB` 指定已构建的原生库。
 - 完整测试在同一主机运行两个 Rust 客户端，使用合成画面和输入。首轮要求实际建立 Route 点对点通道，主机需要至少一个可用的非回环网络接口。第二轮模拟直连不可用，要求建立经过 Reign 的加密 Relay。第三轮在直连期间模拟丢失数据通道，验证同一会话退到中继、静止画面恢复并接受新输入。第四轮使用桌面端和移动端的授权，核对只读中继不会传递控制输入，并保持在线超过初始的 12 秒授权租约。
 - 每轮连接成功后，脚本撤销查看端授权。两端应在短租约内结束连接，原令牌无法再用，主机自身的授权仍然有效。
@@ -46,7 +49,7 @@ python3 -B tests/reign.py --with-bridge --portal --managed --nat
 
 ### 验证 v3 原地更新
 
-分别放置 0.3.0-pre.1 或 0.3.0-pre.2 和当前版本的签名包，每个目录都要包含此前核验的 `publisher.pub`。在同一个临时 Reign 中先安装旧包并修改并发设置，再更新服务。检查安装权限提示、权限有变时的撤权和权限相同时的授权保留、个人空间与配置保留，并在未填 STUN 地址的情况下验证打洞和中继。
+分别放置 0.3.0-pre.1、pre.2 或 pre.3 和当前版本的签名包，每个目录都要包含此前核验的 `publisher.pub`。在同一个临时 Reign 中先安装旧包并修改并发设置，再更新服务。检查安装权限提示、新增设备列表操作后的撤权与重新登录、个人空间与配置保留，并在未填 STUN 地址的情况下验证打洞和中继。
 
 ```sh
 python3 -B tests/reign.py --portal --nat --update-from target/previous --package-dir dist
@@ -68,6 +71,18 @@ python3 -B tests/reign.py --portal --with-bridge --nat --managed \
 两个发行目录都需要同一可信发布者的 `publisher.pub` 及对应平台的包。追加 `--from-v1 /path/to/remote-server-0.1.1-linux-amd64.reign` 可以从 v1 开始，按实际架构替换文件名。脚本在旧宿主上升级到 v2，配置策略并产生一条真实失败记录。停机后用新版迁移脚本导出原卷，执行 `import-legacy` 到新库，确认旧包被拒、原授权失效、个人空间和计数保留、旧行全部消费，再复测新服务。请勿指向真实部署目录。
 
 签名前可用 `--previous-sample /path/to/remote-server-0.2.0-pre.2-linux-amd64.reign` 替代发行目录参数。脚本核对样本 SHA-256 后用同一临时测试密钥封装。GitHub Actions 的 `linux-published` 会从 GitHub 取得公开签名包重复验证。
+
+## 0.4.0-pre.1 预发布验收
+
+[产品代码](https://github.com/R-Open-Source/Remote/commit/79a3e3e72e0c573ca84913450ce3c71b0848543a)使用 Reign 0.5.4-pre.1 的两个 SDK。[构建任务](https://github.com/R-Open-Source/Remote/actions/runs/53343921039)分别生成各平台附件。受管服务测试只连接临时实例。
+
+- 本地工作区常规测试 51 项，另执行三个需要环境的测试，覆盖实际 Rift CLI 与隔离套接字、PostgreSQL 和局域网发现。签名服务包分别从 0.3.0-pre.1、pre.2 和 pre.3 原地更新，核对旧授权失效、个人空间与配置保留、重新登录和备份恢复。另在 Reign 0.4 上从 0.1.1 升级到 0.2.0-pre.2，离线迁移后安装本版。用受限网络模拟验证 UDP 打洞、丢包恢复和中继切换。两个独立进程使用发布模式核心和 Reign 0.5.4-pre.1 保持 P2P QUIC 连接，跨过 900 秒令牌有效期。两端各续期一次，继续收帧，退出后授权归零。
+- 专门验证了设备列表备份。两台设备登录后给手机改名，退出并备份。再次改名后恢复备份，桌面重新登录时只看到同一个离线设备标识和原名称，没有重复设备、在线连接或旧授权。
+- Chromium 与 WebKit 各测 5 种窗口，包括 791 × 324、1186 × 485，以及 320 × 568。核对仅显示账号名、没有服务器地址和共享码入口、长列表滚动、移动端返回、离线与忙碌状态、拒绝登录和指纹确认。
+- Android 15 ARM64 模拟器从 0.3.0-pre.3 的版本号 7 覆盖安装到 8。登录隔离的 Reign，通过实际 APK 验证[设备列表与改名](../docs/screenshots/devices-android.png)、[仅观看](../docs/screenshots/watch-android.png)、双端指纹一致、接收通过 P2P QUIC 传送的测试画面、拒绝反向连接和退出后离线。对端调用发布模式的 Rust 核心。反向连接时，Android 通过系统录屏许可[共享模拟器画面](../docs/screenshots/sharing-android.png)，Mac 测试端经反向 P2P QUIC 收到真实的 JPEG 帧。断开后系统 MediaProjection 状态为空。没有采集真实 Mac 桌面。
+- [iOS 主应用和广播扩展](https://github.com/R-Open-Source/Remote/actions/runs/53343921039/job/165202635363)均生成 ARM64 可执行文件。IPA 与设备 ZIP 中的应用内容一致，未签名。macOS 本机通过 App Group 套接字测试、Swift 接口检查、macOS 应用启动和 PKG 内容校验。iOS 的真实设备广播仍需签名后验证，作为共享端只支持观看。
+- [Windows x64](https://github.com/R-Open-Source/Remote/actions/runs/53343921039/job/165202635710) 完成程序解压启动、安装向导、重装、原地升级、复用 Rime / Rift 目录、卸载保护和快捷登录相关测试。另在 [Linux amd64](https://github.com/R-Open-Source/Remote/actions/runs/53343921039/job/165202635664) 和 [Linux arm64](https://github.com/R-Open-Source/Remote/actions/runs/53343921039/job/165202635812) 运行同账号连接和 v2 迁移到清单 v3 的用例。两个签名服务包内的二进制程序均与对应运行器上的测试程序逐字节一致。
+- 将 Remote 实际写出的测试账号记录交给 [Rift 0e13018 的读取代码](https://github.com/R-Open-Source/Rift/blob/0e1301800011de050ef92d389a69e267804d5cfb/crates/rift-account/src/client/quick/offers.rs)。依次发布两个账号并分别退出，读取数量为 1、2、1、0，目标始终为 Rift 已信任的服务器。Reign 0.5.4-pre.1 尚未提供快捷登录接口。实测开关回到关闭状态、没有生成提示文件，普通设备列表和退出可用。在单独的回环 Route 测试中，将这两个版本的客户端核心放入独立进程，服务端使用模拟实现。双方核对相同数字后，拒绝路径没有兑换授权，批准路径兑换一次，Rift 获得独立授权且未开启同步。测试结束核对提示文件删除与服务端撤回。正式 Reign 尚不能完成这一步。
 
 ## 0.3.0-pre.3.1 Windows 安装向导
 

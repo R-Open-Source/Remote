@@ -1,6 +1,6 @@
 # Remote for macOS
 
-Apple Silicon Mac 上下载 [Remote-Online-macos-aarch64.pkg](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.pkg)，用系统安装器将应用放入 `/Applications/ROpenSource/Remote.app`。已有匹配的 `/Applications/Remote.app` 时原地升级。应用为本地签名，安装包未签名且未经公证，系统可能拦截。请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS)。另有[便携版](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-macos-aarch64.zip)。
+Apple Silicon Mac 上下载 [Remote-Online-macos-aarch64.pkg](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/Remote-Online-macos-aarch64.pkg)，用系统安装器将应用放入 `/Applications/ROpenSource/Remote.app`。已有匹配的 `/Applications/Remote.app` 时原地升级。应用为本地签名，安装包未签名且未经公证，系统可能拦截。请先核对 [SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/SHA256SUMS)。另有[便携版](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/Remote-Online-macos-aarch64.zip)。
 
 在登录页点「搜索局域网」选择地址，或粘贴 Reign「连接客户端」提供的完整链接，保留 `#` 后的内容，核对来源、地址或永久 ID 和指纹后再继续。也可单独输入地址和指纹。详见[登录与授权](../../README.md#登录与授权)。
 
@@ -15,7 +15,11 @@ open dist/Remote.app
 
 `--check-ui` 需要可用的图形会话。它在临时包中检查 WKWebView 能否加载离线页面、向 Rust 报告就绪并接收首次未登录状态。测试完成后退出，不会申请屏幕录制、辅助功能或访问个人账号。已有安装包可直接用 `dist/Remote.app/Contents/MacOS/Remote --check-ui` 复查。
 
+点击「我的设备」下方的账号可设置[本机 Rift 快捷登录](../../README.md#本机-rift-快捷登录)。默认关闭，需要 Reign 提供快捷登录接口。设备列表与远控无需开启它。
+
 ## 共享主屏幕
+
+在 Mac 和另一台设备上登录同一 Reign 账号。保持 Mac 上的 Remote 在线，从另一端「我的设备」选中这台 Mac 发起连接。需要改名时在 Mac 选中「本机」并点铅笔。
 
 被控 Mac 需要在「系统设置 → 隐私与安全性」中允许 Remote 录制屏幕。要让对端操作键鼠，还需要授权「辅助功能」。依系统提示重新打开 Remote，再发起共享并核对双方指纹。授权只看时不需要键鼠权限。Mac 只作为查看端时也无需授权本机录屏。
 

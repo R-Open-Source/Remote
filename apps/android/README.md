@@ -1,6 +1,6 @@
 # Remote Android
 
-[下载 Remote-Online-android-aarch64.apk](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-android-aarch64.apk) · [查看 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/SHA256SUMS)。此预发布包使用调试签名，覆盖安装需要与原应用相同的签名。
+[下载 Remote-Online-android-aarch64.apk](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/Remote-Online-android-aarch64.apk) · [查看 SHA-256](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/SHA256SUMS)。此预发布包使用调试签名，覆盖安装需要与原应用相同的签名。
 
 支持 Android 11 及以上的 arm64-v8a 设备。主控端可连接到同一 Reign 账号已授权的设备，并在目标端允许时请求打开 Rift。被控端可以只共享画面，也可以逐次允许手势和文字操作。
 
@@ -12,7 +12,7 @@
 
 ## 本机共享
 
-1. 登录自己的 Reign，在 Remote 中选择「共享本机屏幕」。另一台设备登录同一账号，输入 8 位共享码。两端比对指纹，确认无误再继续。
+1. 两端登录同一 Reign 账号。在另一台设备的「我的设备」中选择这台手机并发起连接。两端比对指纹，确认无误再继续。
 2. 仅观看时，无需辅助功能。系统允许时可以在录屏授权界面选择共享单个应用。
 3. 允许操作时，先确认本机提示，在系统辅助功能设置中手动开启「Remote 远程操作」，返回 Remote，授权共享整个屏幕。系统或设备策略禁止启用服务时，请使用仅观看模式。
 4. 屏幕共享用 MediaProjection 前台服务。允许通知后可以从通知栏结束共享。也可以在 Remote 内选择「停止共享」，或从系统录屏指示器结束。锁屏、撤销录屏和控制权限丢失都会停止当前共享。Android 的辅助功能开关由用户管理，结束后可在系统设置里关闭。

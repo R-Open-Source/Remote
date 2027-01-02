@@ -1,8 +1,8 @@
 # Remote for iPhone 和 iPad
 
-[下载待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.ipa) · [下载设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.3.0-pre.3/Remote-Online-ios-aarch64-unsigned.zip)。两种文件都包含 Remote 和 Broadcast 扩展。真机安装前须为两者签名并配置共享的 App Group，详见[构建和签名](#构建和签名)。
+[下载待签名 IPA](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/Remote-Online-ios-aarch64-unsigned.ipa) · [下载设备构建 ZIP](https://github.com/R-Open-Source/Remote/releases/download/v0.4.0-pre.1/Remote-Online-ios-aarch64-unsigned.zip)。两种文件都包含 Remote 和 Broadcast 扩展。真机安装前须为两者签名并配置共享的 App Group，详见[构建和签名](#构建和签名)。
 
-支持 iOS / iPadOS 17 及以上。登录页支持搜索局域网、扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，输入目标设备的 8 位共享码，双方核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
+支持 iOS / iPadOS 17 及以上。登录页支持搜索局域网、扫码、从图片识别或粘贴完整链接。也可输入 Route 地址或已配对的永久 ID，在本机完成[登录与授权](../../README.md#登录与授权)。两端登录同一账号后，在「我的设备」中选择在线目标，发起连接并在两端核对指纹。屏幕、反向输入和 Rift 请求由 Rust 核心通过 Route 传输，优先直连，必要时使用中继。
 
 - **作为主控端**，可查看对端画面，在对方允许后使用触摸、键盘和文本输入。目标桌面已安装 Rift 且允许打开终端时，可点「Rift」。
 - **作为共享端**，对方只能查看。Remote 不会在 iOS 注入系统按键或触摸，不转发相机或麦克风。请先隐藏通知及敏感内容，系统可能遮蔽受保护画面。
@@ -11,9 +11,9 @@
 
 ## 在 iPhone 上共享
 
-**使用 iOS 27 SDK 和 Swift 6.4 或更新版本构建时**，iOS 27 及以上使用系统 [ScreenCaptureKit 共享选择器](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)。点「共享本机屏幕」，等双方确认指纹后，再在系统选择器里批准共享。系统的屏幕采集后台模式允许切换应用时继续提供画面。使用较旧 SDK 构建的包只包含下方的 ReplayKit 路径。
+**使用 iOS 27 SDK 和 Swift 6.4 或更新版本构建时**，iOS 27 及以上使用系统 [ScreenCaptureKit 共享选择器](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)。收到其他设备的观看请求后，接受请求并核对双方指纹，再通过系统选择器批准共享。系统的屏幕采集后台模式允许切换应用时继续提供画面。使用较旧 SDK 构建的包只包含下方的 ReplayKit 路径。
 
-**iOS 17 至 26**使用 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。点「共享本机屏幕」，在弹窗点击系统直播按钮，确认 Remote 并开始直播。留在 Remote 中等待共享码，核对另一台设备的指纹后点「开始共享」。系统直播在配对前启动，扩展在双方确认前丢弃所有画面。仅从控制中心单独启动扩展无法建立 Remote 会话。
+**iOS 17 至 26**使用 [ReplayKit 广播扩展](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)。另一台设备选择这部 iPhone 并点「观看屏幕」。收到请求后点「开始屏幕直播」，在系统弹窗选择 Remote 并开始直播。留在 Remote 中，核对双方指纹后点「指纹一致，开始共享」。系统直播在配对前启动，扩展在双方确认前丢弃所有画面。仅从控制中心单独启动扩展无法建立 Remote 会话。
 
 在 Remote 点「停止共享」或从系统停止直播即可结束。拒绝授权、连接失效或应用退出也会停止。若设备时间错误、授权过期或后台进程被系统终止，请重新登录并发起一次新共享。
 
@@ -34,7 +34,7 @@ Intel Mac 模拟器改用 `x86_64-apple-ios`。模拟器构建使用本地签名
 
 ## 隔离和回归
 
-WKWebView 只加载本地页面。主应用与广播扩展在 App Group 的受保护目录中共享设备配对和目录版本，该目录不参与设备备份。iOS 17 至 26 通过 App Group 内的 Unix 域套接字交付已核验的服务器信息和短期访问授权。扩展通过原永久 ID 查询目录，禁止使用过期版本。刷新令牌和密码不交给扩展，账号令牌与画面不写入共享文件，不向页面暴露令牌。扩展进程独立持有 Route 会话。主程序断开套接字时，扩展停止采集和传输。
+WKWebView 只加载本地页面。主应用与广播扩展在 App Group 的受保护目录中共享设备配对和目录版本，该目录不参与设备备份。iOS 17 至 26 通过 App Group 内的 Unix 域套接字交付已核验的服务器信息、短期访问授权和一次性的观看请求标识。扩展通过原永久 ID 查询目录，禁止使用过期版本。刷新令牌和密码不交给扩展，账号令牌与画面不写入共享文件，不向页面暴露令牌。扩展进程独立持有 Route 会话。主程序断开套接字时，扩展停止采集和传输。
 
 运行 `./apps/ios/check.sh` 可在 macOS 上检查项目引用、配置、套接字传输与断开、模拟画面旋转缩放和 JPEG 编码。安装有 Catalyst 头文件时还会对两个目标执行 Swift 类型检查。这些检查不能代替 iPhoneOS 链接或真机测试。
 
@@ -44,7 +44,7 @@ WKWebView 只加载本地页面。主应用与广播扩展在 App Group 的受�
 
 建议真机分别验证以下操作。
 
-1. 两端登录，按需允许本地网络访问。在确认前取消、拒绝或输入错误共享码，确认没有画面传输。
+1. 两端登录，按需允许本地网络访问。在确认前取消请求、拒绝观看或等待请求过期，确认没有画面传输。
 2. 双方同意后切换前后台并旋转设备，确认画面方向正确。结束系统直播后，另一端应断开。再次连接须重新授权。
 3. 用其他设备分别尝试向 iOS 注入操作和打开 Rift。iOS 端应始终只允许查看。
 4. 从 iOS 控制允许输入的桌面，验证触控、键盘、中文文本和 Rift。中断直连后核对路径显示及权限，退出登录后验证连接失效。
