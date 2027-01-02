@@ -9,7 +9,7 @@ on:
         options: [all, windows, windows-installer, macos, ios, linux, linux-amd64, linux-arm64, linux-published]
         default: all
       apple_runner:
-        description: macOS image for Xcode and iOS Simulator
+        description: Apple build image (Intel applies only to iOS)
         type: choice
         options: [macos-26, macos-15, macos-15-intel, macos-latest]
         default: macos-26
@@ -64,7 +64,8 @@ jobs:
 
   macos:
     if: inputs.platform == 'all' || inputs.platform == 'macos'
-    runs-on: macos-26
+    # The PKG and its installation tests require native Apple Silicon.
+    runs-on: ${{ inputs.apple_runner == 'macos-15' && 'macos-15' || inputs.apple_runner == 'macos-latest' && 'macos-latest' || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
